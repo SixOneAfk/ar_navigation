@@ -17,7 +17,14 @@ import * as THREE from 'three';
 import { useNavigation } from './navigation/useNavigation';
 import type { ModelSceneFrame } from './navigation/navigationData';
 import { calculateRollBiasDeg } from './utils/cvRoll';
-import { BUILDING_MODEL_NAME, BUILDING_MODEL_URL, WALL_POSE_ENABLED, WALL_POSE_PAUSED_MESSAGE } from './utils/modelAssets';
+import {
+  BUILDING_MODEL_NAME,
+  BUILDING_MODEL_POSITION,
+  BUILDING_MODEL_URL,
+  WALL_POSE_ENABLED,
+  WALL_POSE_PAUSED_MESSAGE,
+} from './utils/modelAssets';
+import { resolveCvLocalizationSnap } from './navigation/cvSnap';
 import {
   parseWallReferenceCatalog,
   type CameraPoseSnapshot,
@@ -25,7 +32,6 @@ import {
 } from './utils/wallReferences';
 
 const INITIAL_NAV_POSITION = { x: 0, y: 1.6, z: 3.5 };
-const MODEL_SCENE_POSITION: [number, number, number] = [0, 0, -4];
 const MODEL_PATH = BUILDING_MODEL_URL;
 const DEFAULT_STEP_THRESHOLD = 1.15;
 const DEFAULT_STEP_DEBOUNCE_MS = 350;
@@ -295,17 +301,7 @@ export default function App() {
   };
 
   const handleLocalizationConfirmed = (reference: { id: string; pointId: string; facingTarget: string | null }) => {
-    const position = navigation.worldPoints.find((point) => point.id === reference.pointId)?.position;
-    if (!position) throw new Error(`Localization reference ${reference.id}: graph point ${reference.pointId} is unavailable.`);
-    const target = reference.facingTarget
-      ? navigation.worldPoints.find((point) => point.id === reference.facingTarget)?.position
-      : undefined;
-    if (reference.facingTarget && !target) {
-      throw new Error(`Localization reference ${reference.id}: facing point ${reference.facingTarget} is unavailable.`);
-    }
-    if (target && target.x === position.x && target.z === position.z) {
-      throw new Error(`Localization reference ${reference.id}: facing point must differ from its position.`);
-    }
+    const { position, facingTarget: target } = resolveCvLocalizationSnap(reference, navigation.worldPoints);
     pendingLocalizationSnapRef.current = true;
     setSnapPosition({ x: position.x, y: position.y, z: position.z });
     setSnapFacingTarget(target ? { x: target.x, y: target.y, z: target.z } : null);
@@ -703,7 +699,7 @@ export default function App() {
           <ModelScene
             modelPath={MODEL_PATH}
             enableModel
-            position={MODEL_SCENE_POSITION}
+            position={BUILDING_MODEL_POSITION}
             onModelFrame={setModelFrame}
           />
         )}

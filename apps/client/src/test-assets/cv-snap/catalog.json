@@ -1,0 +1,30 @@
+{
+  "searchRadiusMeters": 15,
+  "updateThresholdMeters": 1,
+  "references": [
+    {
+      "id": "entrance",
+      "image": "images/Entrance.jpeg",
+      "pointId": "x27y17",
+      "facingTarget": "x27y18"
+    },
+    {
+      "id": "midle-front",
+      "image": "images/Midle_Front.jpeg",
+      "pointId": "x27y19",
+      "facingTarget": "x27y20"
+    },
+    {
+      "id": "midle-left",
+      "image": "images/Midle_Left.jpeg",
+      "pointId": "x27y19",
+      "facingTarget": "x26y19"
+    },
+    {
+      "id": "midle-right",
+      "image": "images/Midle_Right.jpeg",
+      "pointId": "x27y19",
+      "facingTarget": "x28y19"
+    }
+  ]
+}
