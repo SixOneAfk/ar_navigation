@@ -1,7 +1,6 @@
 # CV localization references
 
-Localization is independent of Photo Route. Put reference photographs in this
-directory and add each to `catalog.json`:
+Put reference photographs in this directory and add each to `catalog.json`:
 
 ```json
 {
@@ -13,8 +12,8 @@ directory and add each to `catalog.json`:
 ```
 
 `facingTarget` is optional. Paths are relative to this directory. IDs must be
-unique. Several images may use the same graph point. The catalog starts empty;
-no photographs or example locations are included. Invalid graph points and
+unique. Several images may use the same graph point and facing target; give each
+image a unique ID and filename. Invalid graph points and
 unreadable images are reported in the camera panel.
 
 `searchRadiusMeters` limits selection by walking distance along valid graph

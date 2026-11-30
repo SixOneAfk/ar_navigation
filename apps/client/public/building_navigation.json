@@ -1,7 +1,20 @@
 {
     "namedLocations": {
         "Entrance": "x5y52",
-        "Student_Dep": "x31y35"
+        "Student_Dep(Room 100.)": "x31y35",
+        "Room 101": "x35y67",
+        "Room 102":"x43y35",
+        "Room 103": "x41y72",
+        "Room 104":"x43y35",
+        "Room 110":"x43y35",
+        "WC Male": "x46y109",
+        "WC Female": "x46y114",
+        "Room 114":"x133y19",
+        "Room 116":"x124y21",
+        "Room 125":"x71y31",
+        "Room 126":"x77y77",
+        "Room 130":"x89y39",
+        "Room 130.":"x89y65"
     },
     "metadata": {
         "building": "Scene",

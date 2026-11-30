@@ -67,6 +67,90 @@ body,
   z-index: 1;
 }
 
+.navigation-status {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 20;
+  width: min(360px, calc(100% - 2rem));
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid #ced8e6;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1f2f47;
+}
+
+.navigation-status--collapsed {
+  width: auto;
+}
+
+.navigation-status--inline {
+  position: static;
+  width: auto;
+  max-height: none;
+  overflow: visible;
+  margin: 0.75rem 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.navigation-status__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.navigation-status__heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.navigation-status__collapse-toggle {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.navigation-status__route-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.navigation-status__route-control select {
+  flex: 1 1 100%;
+  min-width: 0;
+  padding: 0.5rem;
+}
+
+.navigation-status__route-control button {
+  padding: 0.5rem 0.8rem;
+  cursor: pointer;
+}
+
+.navigation-status__route-control button:disabled {
+  cursor: not-allowed;
+}
+
+.navigation-status__route {
+  margin-top: 0.75rem;
+}
+
+.navigation-status__warning {
+  color: #a01616;
+}
+
 .camera-panel {
   position: absolute;
   top: 4.5rem;
@@ -106,6 +190,7 @@ body,
 .camera-panel__actions {
   margin-top: 0.75rem;
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 

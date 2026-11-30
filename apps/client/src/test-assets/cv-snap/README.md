@@ -1,24 +1,13 @@
-# CV Snap test assets
+# Archived CV test photos
 
-These fixtures are only for tests. The model, graph, and reference photographs
-are not loaded by the normal application or the production CV catalog.
+These reference photographs are kept for matcher tests only. They are not
+loaded by the normal application or the production CV catalog.
 
-`catalog.json` uses the CV service localization catalog format. Each `pointId`
-is the test graph node where its photo was taken, and `facingTarget` is the
-neighboring test graph node in the viewing direction. Multiple photos at
-`x27y19` represent different directions, not different player positions.
+`catalog.json` records the poses used with the removed test model and graph.
+Its node IDs do not identify positions in the active building and must not be
+copied into the production catalog.
 
-From `apps/client`, run the client fixture tests with:
-
-```
-npx vitest run --config vite.config.ts --environment jsdom src/navigation/cvSnapAssets.test.tsx
-```
-
-The test mocks CV match responses; it checks how confirmed poses use the real
-graph and model, but does not measure recognition accuracy or visually render
-the building.
-
-To check the supplied photos with the real CV matcher, from `apps/cv-service`
+To check the archived photos with the real CV matcher, from `apps/cv-service`
 run `.venv\Scripts\python.exe -m unittest -v test_localization_test_assets`.
 This compares each full photograph with all four references and is not a
 substitute for independent camera frames. In a separate November 2026 check,

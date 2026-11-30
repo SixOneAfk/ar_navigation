@@ -1,5 +1,30 @@
 {
   "searchRadiusMeters": 15,
   "updateThresholdMeters": 1,
-  "references": []
+  "references": [
+    {
+      "id": "entrence-night",
+      "image": "images/Entrence_Night.jpeg",
+      "pointId": "x8y52",
+      "facingTarget": "x10y52"
+    },
+    {
+      "id": "loby-from-entrance",
+      "image": "images/Loby_from_entrance.jpeg",
+      "pointId": "x35y52",
+      "facingTarget": "x40y52"
+    },
+    {
+      "id": "propeller-from-entrance",
+      "image": "images/Propeller_from_entrance.jpeg",
+      "pointId": "x39y47",
+      "facingTarget": "x39y30"
+    },
+    {
+      "id": "study-dep-door-close",
+      "image": "images/Study_dep_door_close.jpeg",
+      "pointId": "x36y39",
+      "facingTarget": "x32y35"
+    }
+  ]
 }

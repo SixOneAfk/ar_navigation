@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { resolveCvLocalizationSnap } from './cvSnap';
 import {
   detectNavigationPoint,
   formatNavigationLocation,
@@ -55,6 +56,7 @@ describe('navigation data', () => {
       x: 'Building local X',
       y: 'Building local Y',
     });
+
     expect(navigation.points).toHaveLength(1);
   });
 
@@ -113,6 +115,39 @@ describe('navigation data', () => {
     expect(position.x).toBeCloseTo(84.586);
     expect(position.y).toBe(1.1);
     expect(position.z).toBeCloseTo(-16.008);
+  });
+
+  it('resolves confirmed CV positions and optional facing targets', () => {
+    const points: WorldNavigationPoint[] = [
+      { id: 'reference', position: new THREE.Vector3(2, 1.6, -3) },
+      { id: 'facing', position: new THREE.Vector3(3, 1.6, -3) },
+    ];
+    expect(resolveCvLocalizationSnap(
+      { id: 'photo', pointId: 'reference', facingTarget: 'facing' },
+      points,
+    )).toEqual({ position: points[0].position, facingTarget: points[1].position });
+    expect(resolveCvLocalizationSnap(
+      { id: 'photo', pointId: 'reference', facingTarget: null },
+      points,
+    )).toEqual({ position: points[0].position, facingTarget: null });
+  });
+
+  it('rejects missing CV positions and invalid facing targets', () => {
+    const points: WorldNavigationPoint[] = [
+      { id: 'reference', position: new THREE.Vector3(2, 1.6, -3) },
+    ];
+    expect(() => resolveCvLocalizationSnap(
+      { id: 'photo', pointId: 'missing', facingTarget: null },
+      points,
+    )).toThrow('graph point missing is unavailable');
+    expect(() => resolveCvLocalizationSnap(
+      { id: 'photo', pointId: 'reference', facingTarget: 'missing' },
+      points,
+    )).toThrow('facing point missing is unavailable');
+    expect(() => resolveCvLocalizationSnap(
+      { id: 'photo', pointId: 'reference', facingTarget: 'reference' },
+      points,
+    )).toThrow('facing point must differ from its position');
   });
 
   it('uses horizontal distance and retains the current point while it remains in range', () => {

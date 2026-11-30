@@ -1,13 +1,12 @@
 type CvAnalysisControlsProps = {
   floorEnabled: boolean;
   objectsEnabled: boolean;
-  paused: boolean;
   onFloorChange: (enabled: boolean) => void;
   onObjectsChange: (enabled: boolean) => void;
 };
 
 export function CvAnalysisControls({
-  floorEnabled, objectsEnabled, paused, onFloorChange, onObjectsChange,
+  floorEnabled, objectsEnabled, onFloorChange, onObjectsChange,
 }: CvAnalysisControlsProps) {
   return (
     <div className="camera-panel__scene" aria-label="Optional CV analysis">
@@ -24,8 +23,7 @@ export function CvAnalysisControls({
         </button>
       </div>
       <p className="camera-panel__diagnostic-note">
-        {paused ? 'Photo Route is running. Floor, wall, and object analysis are paused.'
-          : 'Both optional modes are off by default. Camera and Photo Route work independently.'}
+        Both optional modes are off by default.
       </p>
     </div>
   );

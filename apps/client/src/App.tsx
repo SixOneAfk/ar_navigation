@@ -44,7 +44,7 @@ const CV_ROLL_MAX_APPLY_STEP_DEG = 1.5;
 const CV_ROLL_MIN_RESIDUAL_DEG = 0.25;
 const CV_ROLL_MAX_BIAS_DEG = 12;
 type MoveMode = 'off' | 'gyro' | 'buttons' | 'walk';
-type PanelId = 'camera' | 'photo-route' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | null;
+type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | null;
 
 /**
  * CHANGE FROM INITIAL MAIN CLONE
@@ -82,6 +82,7 @@ export default function App() {
   const [headingDegrees, setHeadingDegrees] = useState(0);
   const [modelFrame, setModelFrame] = useState<ModelSceneFrame | null>(null);
   const [modelVisible, setModelVisible] = useState(true);
+  const [graphVisible, setGraphVisible] = useState(true);
   const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y);
   const [horizonOffsetDeg, setHorizonOffsetDeg] = useState(0);
   const lastCvHorizonAppliedAtRef = useRef(0);
@@ -256,50 +257,6 @@ export default function App() {
     lastCvHorizonAppliedAtRef.current = now;
   };
 
-  const handlePhotoRoutePointConfirmed = ({
-    pointId,
-    pointName,
-    nodeId,
-    facingTargetNodeId,
-  }: {
-    pointId: string;
-    pointName: string;
-    nodeId: string | null;
-    facingTargetNodeId: string | null;
-  }) => {
-    if (!nodeId) return;
-    const positionId = navigation.worldPoints.some((point) => point.id === nodeId)
-      ? nodeId
-      : navigation.availableDestinations.find((destination) => destination.name === nodeId)?.id;
-
-    const position = positionId
-      ? navigation.worldPoints.find((point) => point.id === positionId)
-      : undefined;
-    if (!position) {
-      console.warn(`[PHOTO-ROUTE] Confirmed ${pointId} (${pointName}) maps to missing navigation point ${nodeId}.`);
-      return;
-    }
-
-    const facingTarget = facingTargetNodeId
-      ? navigation.worldPoints.find((point) => point.id === facingTargetNodeId)
-      : undefined;
-    if (facingTargetNodeId && !facingTarget) {
-      console.warn(`[PHOTO-ROUTE] Confirmed ${pointId} (${pointName}) has missing facing target ${facingTargetNodeId}.`);
-      return;
-    }
-
-    setSnapPosition({
-      x: position.position.x,
-      y: position.position.y,
-      z: position.position.z,
-    });
-    setSnapFacingTarget(facingTarget ? {
-      x: facingTarget.position.x,
-      y: facingTarget.position.y,
-      z: facingTarget.position.z,
-    } : null);
-  };
-
   const handleLocalizationConfirmed = (reference: { id: string; pointId: string; facingTarget: string | null }) => {
     const { position, facingTarget: target } = resolveCvLocalizationSnap(reference, navigation.worldPoints);
     pendingLocalizationSnapRef.current = true;
@@ -326,9 +283,8 @@ export default function App() {
         wallReferenceError={wallReferenceError}
         modelVisible={modelVisible}
         onModelVisibilityChange={setModelVisible}
-        photoRouteOpen={openPanel === 'photo-route'}
-        onClosePhotoRoute={() => setOpenPanel(null)}
-        onPhotoRoutePointConfirmed={handlePhotoRoutePointConfirmed}
+        graphVisible={graphVisible}
+        onGraphVisibilityChange={setGraphVisible}
         localizationGraph={navigation.graph}
         localizationPointId={navigation.routingPointId}
         onLocalizationConfirmed={handleLocalizationConfirmed}
@@ -350,10 +306,6 @@ export default function App() {
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'camera'}
               onClick={() => togglePanel('camera')}>
               Camera
-            </button>
-            <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'photo-route'}
-              onClick={() => togglePanel('photo-route')}>
-              Photo Route
             </button>
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'gyro'}
               onClick={() => togglePanel('gyro')}>
@@ -384,6 +336,14 @@ export default function App() {
               onClick={() => setModelVisible((current) => !current)}
             >
               {modelVisible ? 'Hide Model' : 'Show Model'}
+            </button>
+            <button
+              type="button"
+              className="control-dock__btn control-dock__submenu-btn"
+              data-active={!graphVisible}
+              onClick={() => setGraphVisible((current) => !current)}
+            >
+              {graphVisible ? 'Hide Graph' : 'Show Graph'}
             </button>
           </div>
         )}
@@ -699,6 +659,7 @@ export default function App() {
           <ModelScene
             modelPath={MODEL_PATH}
             enableModel
+            graphVisible={graphVisible}
             position={BUILDING_MODEL_POSITION}
             onModelFrame={setModelFrame}
           />
@@ -711,7 +672,7 @@ export default function App() {
           onPlayerHeading={setHeadingDegrees}
         />
 
-        <NavigationRouteLine route={navigation.activeRoute} points={navigation.worldPoints} />
+        {graphVisible && <NavigationRouteLine route={navigation.activeRoute} points={navigation.worldPoints} />}
 
         <NavigationArrow
           route={navigation.activeRoute}
