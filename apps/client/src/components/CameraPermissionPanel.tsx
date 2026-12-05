@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   cameraPitchFromDeviceOrientation,
   captureJpegFrame,
@@ -9,10 +9,11 @@ import {
   sendStructuralLineFrame,
 } from '../utils/cvFrame';
 import { StructuralLineOverlay } from './StructuralLineOverlay';
-import { PhotoRoutePanel } from './PhotoRoutePanel';
 import { SceneAnalysisOverlay } from './SceneAnalysisOverlay';
 import { CvAnalysisControls } from './CvAnalysisControls';
 import { useSceneAnalysis } from '../hooks/useSceneAnalysis';
+import { useCvLocalization } from '../hooks/useCvLocalization';
+import type { NavigationGraph } from '../navigation/graph';
 import type { ModelSceneFrame } from '../navigation/navigationData';
 import {
   selectWallReference,
@@ -31,6 +32,8 @@ type CameraState =
   | 'error';
 type ScanState = 'idle' | 'sending' | 'success' | 'error';
 const MIN_ROLL_CONFIDENCE = 0.65;
+type ZoomCapability = MediaTrackCapabilities & { zoom?: { min: number; max: number } };
+type ZoomConstraints = MediaTrackConstraintSet & { zoom: number };
 
 function poseFailureMessage(reason: string | null | undefined): string {
   switch (reason) {
@@ -74,13 +77,11 @@ type CameraPermissionPanelProps = {
   wallReferenceError?: string | null;
   modelVisible?: boolean;
   onModelVisibilityChange?: (visible: boolean) => void;
-  photoRouteOpen?: boolean;
-  onClosePhotoRoute?: () => void;
-  onPhotoRoutePointConfirmed?: (payload: {
-    pointId: string;
-    pointName: string;
-    nodeId: string | null;
-  }) => void;
+  graphVisible?: boolean;
+  onGraphVisibilityChange?: (visible: boolean) => void;
+  localizationGraph?: NavigationGraph | null;
+  localizationPointId?: string | null;
+  onLocalizationConfirmed?: (reference: { id: string; pointId: string; facingTarget: string | null }) => void;
 };
 
 export function CameraPermissionPanel({
@@ -95,16 +96,17 @@ export function CameraPermissionPanel({
   wallReferenceError = null,
   modelVisible = true,
   onModelVisibilityChange,
-  photoRouteOpen = false,
-  onClosePhotoRoute = () => {},
-  onPhotoRoutePointConfirmed,
+  graphVisible = true,
+  onGraphVisibilityChange,
+  localizationGraph = null,
+  localizationPointId = null,
+  onLocalizationConfirmed = () => {},
 }: CameraPermissionPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const captureTimerRef = useRef<number | null>(null);
   const scanInFlightRef = useRef(false);
-  const photoRouteActiveRef = useRef(false);
   const structuralEnabledRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const sessionIdRef = useRef(`camera-${Date.now()}`);
@@ -114,6 +116,9 @@ export function CameraPermissionPanel({
   >([]);
 
   const [cameraState, setCameraState] = useState<CameraState>('idle');
+  const [cameraDevices, setCameraDevices] = useState<MediaDeviceInfo[]>([]);
+  const [cameraDeviceId, setCameraDeviceId] = useState('');
+  const [cameraNotice, setCameraNotice] = useState('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [scanState, setScanState] = useState<ScanState>('idle');
   const [structuralResult, setStructuralResult] =
@@ -121,27 +126,23 @@ export function CameraPermissionPanel({
   const [framesProcessed, setFramesProcessed] = useState(0);
   const [processingTimeMs, setProcessingTimeMs] = useState<number | null>(null);
   const [horizontalFovDeg, setHorizontalFovDeg] = useState(60);
-  const [photoRouteActive, setPhotoRouteActive] = useState(false);
   const [structuralEnabled, setStructuralEnabled] = useState(false);
   const [sceneEnabled, setSceneEnabled] = useState(false);
   const [sceneConfidence, setSceneConfidence] = useState(0.25);
   const [sceneTextEnabled, setSceneTextEnabled] = useState(false);
+  const [localizationEnabled, setLocalizationEnabled] = useState(false);
+  const localization = useCvLocalization(
+    videoRef, localizationEnabled && cameraState === 'granted',
+    localizationGraph, localizationPointId, onLocalizationConfirmed,
+  );
   const scene = useSceneAnalysis(
-    videoRef, canvasRef, sceneEnabled && cameraState === 'granted' && !photoRouteActive,
+    videoRef, canvasRef, sceneEnabled && cameraState === 'granted',
     sceneConfidence, sceneTextEnabled,
   );
   const setFloorAnalysis = (enabled: boolean) => {
     structuralEnabledRef.current = enabled;
     setStructuralEnabled(enabled);
   };
-  const onPhotoRouteTrackingChange = useCallback((running: boolean) => {
-    photoRouteActiveRef.current = running;
-    setPhotoRouteActive(running);
-    if (running) {
-      abortControllerRef.current?.abort();
-      setStructuralResult(null);
-    }
-  }, []);
   const structuralFrameRef = useRef(captureAndSendFrame);
   structuralFrameRef.current = captureAndSendFrame;
 
@@ -167,7 +168,7 @@ export function CameraPermissionPanel({
   }, []);
 
   useEffect(() => {
-    if (cameraState === 'granted' && structuralEnabled && !photoRouteActive) {
+    if (cameraState === 'granted' && structuralEnabled) {
       startFrameCapture();
     } else {
       stopFrameCapture();
@@ -178,7 +179,7 @@ export function CameraPermissionPanel({
     }
     return () => stopFrameCapture();
     // Camera capture reads live refs; settings must not restart it every render.
-  }, [cameraState, structuralEnabled, photoRouteActive]);
+  }, [cameraState, structuralEnabled]);
 
   function stopMediaStream() {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -246,7 +247,7 @@ export function CameraPermissionPanel({
   }
 
   async function submitStructuralFrame(imagePayload: string) {
-    if (scanInFlightRef.current || !structuralEnabledRef.current || photoRouteActiveRef.current) {
+    if (scanInFlightRef.current || !structuralEnabledRef.current) {
       return;
     }
 
@@ -292,7 +293,7 @@ export function CameraPermissionPanel({
         },
         abortController.signal,
       );
-      if (abortController.signal.aborted || photoRouteActiveRef.current || !structuralEnabledRef.current) return;
+      if (abortController.signal.aborted || !structuralEnabledRef.current) return;
       setStructuralResult(response.structuralLines);
       resolveStableRoll(response.structuralLines);
       setFramesProcessed((current) => current + 1);
@@ -319,7 +320,7 @@ export function CameraPermissionPanel({
   async function captureAndSendFrame() {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas || scanInFlightRef.current || photoRouteActiveRef.current || !structuralEnabledRef.current) {
+    if (!video || !canvas || scanInFlightRef.current || !structuralEnabledRef.current) {
       return;
     }
 
@@ -349,7 +350,7 @@ export function CameraPermissionPanel({
     }, STRUCTURAL_FRAME_INTERVAL_MS);
   }
 
-  async function requestCamera() {
+  async function requestCamera(deviceId?: string) {
     if (!window.isSecureContext) {
       setCameraState('insecure');
       setErrorMessage('');
@@ -368,11 +369,17 @@ export function CameraPermissionPanel({
     setFramesProcessed(0);
     setProcessingTimeMs(null);
     setErrorMessage('');
+    setCameraNotice('');
+
+    if (deviceId) {
+      stopFrameCapture();
+      stopMediaStream();
+    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          facingMode: { ideal: 'environment' },
+          ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
           width: { ideal: CV_FRAME_WIDTH },
           height: { ideal: CV_FRAME_HEIGHT },
         },
@@ -380,6 +387,18 @@ export function CameraPermissionPanel({
       });
 
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      const actualDeviceId = track?.getSettings().deviceId;
+      setCameraDeviceId(actualDeviceId ?? deviceId ?? '');
+      const zoom = (track?.getCapabilities?.() as ZoomCapability | undefined)?.zoom;
+      if (track && zoom && zoom.min <= 1 && zoom.max >= 1) {
+        try {
+          await track.applyConstraints({ advanced: [{ zoom: 1 } as ZoomConstraints] });
+        } catch (error) {
+          console.warn('Could not set camera zoom to 1x:', error);
+          setCameraNotice('Could not set camera zoom to 1x. Select another rear camera if available.');
+        }
+      }
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -387,6 +406,15 @@ export function CameraPermissionPanel({
       }
 
       setCameraState('granted');
+      if (navigator.mediaDevices.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          setCameraDevices(devices.filter((device) => device.kind === 'videoinput'));
+        } catch (error) {
+          console.warn('Could not list camera devices:', error);
+          setCameraNotice('Camera selection is unavailable in this browser.');
+        }
+      }
     } catch (error) {
       stopFrameCapture();
       stopMediaStream();
@@ -427,7 +455,7 @@ export function CameraPermissionPanel({
   }
 
   const analysisControls = <CvAnalysisControls
-    floorEnabled={structuralEnabled} objectsEnabled={sceneEnabled} paused={photoRouteActive}
+    floorEnabled={structuralEnabled} objectsEnabled={sceneEnabled}
     onFloorChange={setFloorAnalysis} onObjectsChange={setSceneEnabled}
   />;
 
@@ -435,33 +463,15 @@ export function CameraPermissionPanel({
     <>
       <video ref={videoRef} className="camera-bg" autoPlay muted playsInline />
       <canvas ref={canvasRef} className="camera-capture" aria-hidden="true" />
-      {structuralEnabled && cameraState === 'granted' && !photoRouteActive && <StructuralLineOverlay
+      {structuralEnabled && cameraState === 'granted' && <StructuralLineOverlay
         videoRef={videoRef}
         result={structuralResult}
-        active={structuralEnabled && cameraState === 'granted' && !photoRouteActive}
+        active={structuralEnabled && cameraState === 'granted'}
       />}
       <SceneAnalysisOverlay
         videoRef={videoRef} result={scene.snapshot?.result ?? null}
         capturedAt={scene.snapshot?.capturedAt ?? 0}
-        active={sceneEnabled && cameraState === 'granted' && !photoRouteActive}
-      />
-      <PhotoRoutePanel
-        isOpen={photoRouteOpen}
-        onClose={onClosePhotoRoute}
-        videoRef={videoRef}
-        cameraActive={cameraState === 'granted'}
-        cameraRequesting={cameraState === 'requesting'}
-        cameraNotice={cameraState === 'insecure' ? 'Camera requires HTTPS or localhost.'
-          : cameraState === 'denied' ? 'Camera permission denied. Allow access in browser settings.'
-          : cameraState === 'unavailable' ? 'No camera device is available.'
-          : cameraState === 'unsupported' ? 'Camera APIs are not available in this browser.'
-          : errorMessage || 'Enable the camera to start the photo route.'}
-        onEnableCamera={() => void requestCamera()}
-        onTrackingChange={onPhotoRouteTrackingChange}
-        modelVisible={modelVisible}
-        onModelVisibilityChange={onModelVisibilityChange}
-        analysisControls={analysisControls}
-        onPointConfirmed={onPhotoRoutePointConfirmed}
+        active={sceneEnabled && cameraState === 'granted'}
       />
 
       {isOpen && (
@@ -483,7 +493,7 @@ export function CameraPermissionPanel({
             <button
               type="button"
               className="camera-panel__btn"
-              onClick={requestCamera}
+              onClick={() => void requestCamera()}
               disabled={
                 cameraState === 'requesting' || cameraState === 'granted'
               }
@@ -509,9 +519,48 @@ export function CameraPermissionPanel({
                 {modelVisible ? 'Hide Model' : 'Show Model'}
               </button>
             )}
+            {onGraphVisibilityChange && (
+              <button
+                type="button"
+                className="camera-panel__btn camera-panel__btn--secondary"
+                onClick={() => onGraphVisibilityChange(!graphVisible)}
+              >
+                {graphVisible ? 'Hide Graph' : 'Show Graph'}
+              </button>
+            )}
           </div>
 
+          {cameraState === 'granted' && cameraDevices.length > 1 && (
+            <label className="camera-panel__calibration-control">
+              <span>Camera lens (select the normal rear camera if the view is too wide)</span>
+              <select
+                value={cameraDeviceId}
+                onChange={(event) => void requestCamera(event.target.value)}
+              >
+                {!cameraDevices.some((device) => device.deviceId === cameraDeviceId) && (
+                  <option value="" disabled>Current camera</option>
+                )}
+                {cameraDevices.map((device, index) => (
+                  <option key={device.deviceId} value={device.deviceId}>
+                    {device.label || `Camera ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {cameraNotice && <p className="camera-panel__diagnostic-note" role="status">{cameraNotice}</p>}
+
           {analysisControls}
+          <div className="camera-panel__actions">
+            <button type="button" role="switch" aria-checked={localizationEnabled}
+              className="camera-panel__btn camera-panel__btn--secondary"
+              onClick={() => setLocalizationEnabled((enabled) => !enabled)}>
+              CV localization: {localizationEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
+          {localizationEnabled && localization.error && <p role="alert">{localization.error}</p>}
+          {localizationEnabled && !localization.error && localization.catalog?.references.length === 0
+            && <p className="camera-panel__diagnostic-note">No CV localization references are configured yet.</p>}
 
           {sceneEnabled && (
             <div className="camera-panel__scene">
@@ -531,15 +580,14 @@ export function CameraPermissionPanel({
                 Read text (extra CPU work)
               </label>
               <p className="camera-panel__diagnostic-note" role="status">
-                {photoRouteActive ? 'Object analysis paused for Photo Route.'
-                  : cameraState !== 'granted' ? 'Enable Camera to explore the scene.'
+                {cameraState !== 'granted' ? 'Enable Camera to explore the scene.'
                   : scene.error ? scene.error
                   : scene.processing && !scene.snapshot ? 'Preparing and analyzing the first frame...'
                   : scene.snapshot?.result.status === 'busy' ? 'Analyzer busy; frame skipped.'
                   : scene.snapshot ? `${scene.snapshot.result.detections.length} detections. ${scene.processing ? 'Analyzing next frame...' : 'Waiting for next frame.'}`
                   : 'Waiting for a camera frame.'}
               </p>
-              {scene.snapshot && !photoRouteActive && <>
+              {scene.snapshot && <>
                 <dl className="camera-panel__result-grid">
                   <div><dt>Objects</dt><dd>{scene.snapshot.result.detector_status}</dd></div>
                   <div><dt>Text</dt><dd>{scene.snapshot.result.text_status}</dd></div>
@@ -566,8 +614,7 @@ export function CameraPermissionPanel({
             {cameraState === 'requesting' &&
               'Waiting for browser permission...'}
             {cameraState === 'granted' &&
-              (photoRouteActive ? 'Camera active. Photo route running; other CV modes paused.'
-                : structuralEnabled ? 'Camera active. Tracking structural lines at up to 5 FPS.'
+              (structuralEnabled ? 'Camera active. Tracking structural lines at up to 5 FPS.'
                 : 'Camera active. Floor and wall analysis is off.')}
             {cameraState === 'denied' &&
               'Camera permission denied. Allow access in browser site settings.'}
@@ -580,7 +627,7 @@ export function CameraPermissionPanel({
             {cameraState === 'error' && `Camera error: ${errorMessage}`}
           </p>
 
-          {structuralEnabled && !photoRouteActive && (cameraState === 'granted' || scanState === 'error') && (
+          {structuralEnabled && (cameraState === 'granted' || scanState === 'error') && (
             <div className="camera-panel__scan" aria-live="polite">
               <p className="camera-panel__scan-status" data-state={scanState}>
                 {scanState === 'idle' && 'Waiting for the first video frame.'}

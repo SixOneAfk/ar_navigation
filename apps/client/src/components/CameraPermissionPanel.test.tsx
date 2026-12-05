@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CameraPermissionPanel } from './CameraPermissionPanel';
-import { photoCatalog } from '../test/photoRouteFixtures';
 import type { ModelSceneFrame } from '../navigation/navigationData';
 import type {
   CameraPoseSnapshot,
@@ -79,7 +78,7 @@ describe('CameraPermissionPanel', () => {
 
   function prepareCamera() {
     const stop = vi.fn();
-    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }], getVideoTracks: () => [] });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
     vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,frame');
     const video = document.querySelector('video');
@@ -107,6 +106,71 @@ describe('CameraPermissionPanel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.querySelector('.structural-line-overlay')).toBeNull();
     expect(document.querySelector('.scene-analysis-overlay')).toBeNull();
+  });
+
+  it('sets neutral zoom when supported and allows switching to another camera', async () => {
+    render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
+    const camera = prepareCamera();
+    const firstTrack = {
+      stop: vi.fn(),
+      getSettings: () => ({ deviceId: 'wide' }),
+      getCapabilities: () => ({ zoom: { min: 0.5, max: 4 } }),
+      applyConstraints: vi.fn().mockResolvedValue(undefined),
+    };
+    const secondTrack = {
+      stop: vi.fn(),
+      getSettings: () => ({ deviceId: 'normal' }),
+      getCapabilities: () => ({}),
+    };
+    camera.getUserMedia
+      .mockResolvedValueOnce({ getTracks: () => [firstTrack], getVideoTracks: () => [firstTrack] })
+      .mockResolvedValueOnce({ getTracks: () => [secondTrack], getVideoTracks: () => [secondTrack] });
+    const enumerateDevices = vi.fn().mockResolvedValue([
+      { kind: 'videoinput', deviceId: 'wide', label: 'Back wide' },
+      { kind: 'videoinput', deviceId: 'normal', label: 'Back camera' },
+    ]);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: camera.getUserMedia, enumerateDevices },
+    });
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' })); });
+    expect(firstTrack.applyConstraints).toHaveBeenCalledWith({ advanced: [{ zoom: 1 }] });
+    const selector = screen.getByRole('combobox', { name: /Camera lens/ });
+    await act(async () => { fireEvent.change(selector, { target: { value: 'normal' } }); });
+    expect(firstTrack.stop).toHaveBeenCalledOnce();
+    expect(camera.getUserMedia).toHaveBeenLastCalledWith({
+      video: { deviceId: { exact: 'normal' }, width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+    expect((screen.getByRole('combobox', { name: /Camera lens/ }) as HTMLSelectElement).value).toBe('normal');
+  });
+
+  it('keeps the camera available and reports a rejected zoom adjustment', async () => {
+    render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
+    const camera = prepareCamera();
+    const track = {
+      stop: vi.fn(),
+      getSettings: () => ({ deviceId: 'rear' }),
+      getCapabilities: () => ({ zoom: { min: 1, max: 3 } }),
+      applyConstraints: vi.fn().mockRejectedValue(new Error('zoom unavailable')),
+    };
+    camera.getUserMedia.mockResolvedValue({ getTracks: () => [track], getVideoTracks: () => [track] });
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' })); });
+    expect(screen.getByText('Could not set camera zoom to 1x. Select another rear camera if available.')).toBeTruthy();
+    expect(screen.getByText('Camera active. Floor and wall analysis is off.')).toBeTruthy();
+    expect(track.stop).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledOnce();
+  });
+
+  it('starts normally when the browser does not expose zoom controls', async () => {
+    render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
+    const camera = prepareCamera();
+    const track = { stop: vi.fn(), getSettings: () => ({ deviceId: 'rear' }) };
+    camera.getUserMedia.mockResolvedValue({ getTracks: () => [track], getVideoTracks: () => [track] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' })); });
+    expect(screen.getByText('Camera active. Floor and wall analysis is off.')).toBeTruthy();
+    expect(track.stop).not.toHaveBeenCalled();
   });
 
   it('aborts a floor request and discards late results when floor analysis is disabled', async () => {
@@ -152,40 +216,6 @@ describe('CameraPermissionPanel', () => {
     expect(document.querySelector('.scene-analysis-overlay')).toBeNull();
   });
 
-  it.each([true, false])('pauses optional modes for Photo Route and respects floor resume setting %s', async (keepFloorEnabled) => {
-    vi.useFakeTimers();
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-      if (url === '/api/v1/cv/photo-route') return new Response(JSON.stringify(photoCatalog()));
-      return new Promise<Response>(() => {});
-    });
-    const view = render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
-    const camera = prepareCamera();
-    fireEvent.click(screen.getByRole('switch', { name: 'Floor and wall analysis: Off' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Object analysis: Off' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' })); });
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    const floorSignal = fetchMock.mock.calls.find(([url]) => url === '/api/v1/cv/structural-lines')?.[1]?.signal;
-    const sceneSignal = fetchMock.mock.calls.find(([url]) => url === '/api/v1/cv/scene-analysis')?.[1]?.signal;
-    view.rerender(<CameraPermissionPanel isOpen={false} onClose={vi.fn()} photoRouteOpen />);
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    fireEvent.click(screen.getByRole('button', { name: 'Start / Resume route' }));
-    await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(floorSignal?.aborted).toBe(true);
-    expect(sceneSignal?.aborted).toBe(true);
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/cv/structural-lines')).toHaveLength(1);
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/cv/scene-analysis')).toHaveLength(1);
-    expect(document.querySelector('.structural-line-overlay')).toBeNull();
-    expect(document.querySelector('.scene-analysis-overlay')).toBeNull();
-    const photoSignal = fetchMock.mock.calls.find(([url]) => url === '/api/v1/cv/photo-route/match')?.[1]?.signal;
-    if (!keepFloorEnabled) fireEvent.click(screen.getByRole('switch', { name: 'Floor and wall analysis: On' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pause route' }));
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(photoSignal?.aborted).toBe(true);
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/cv/structural-lines')).toHaveLength(keepFloorEnabled ? 2 : 1);
-    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/v1/cv/scene-analysis')).toHaveLength(2);
-    expect(camera.getUserMedia).toHaveBeenCalledOnce();
-  });
-
   it('toggles model visibility from the camera controls', () => {
     const onModelVisibilityChange = vi.fn();
     const { rerender } = render(
@@ -211,6 +241,39 @@ describe('CameraPermissionPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show Model' }));
     expect(onModelVisibilityChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('toggles graph visibility independently from the model', () => {
+    const onGraphVisibilityChange = vi.fn();
+    const onModelVisibilityChange = vi.fn();
+    const { rerender } = render(
+      <CameraPermissionPanel
+        isOpen
+        onClose={vi.fn()}
+        modelVisible={false}
+        onModelVisibilityChange={onModelVisibilityChange}
+        graphVisible
+        onGraphVisibilityChange={onGraphVisibilityChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Graph' }));
+    expect(onGraphVisibilityChange).toHaveBeenLastCalledWith(false);
+    expect(onModelVisibilityChange).not.toHaveBeenCalled();
+
+    rerender(
+      <CameraPermissionPanel
+        isOpen
+        onClose={vi.fn()}
+        modelVisible={false}
+        onModelVisibilityChange={onModelVisibilityChange}
+        graphVisible={false}
+        onGraphVisibilityChange={onGraphVisibilityChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show Graph' }));
+    expect(onGraphVisibilityChange).toHaveBeenLastCalledWith(true);
+    expect(screen.getByRole('button', { name: 'Show Model' })).toBeTruthy();
   });
 
   it('explains when no camera device is available', async () => {
@@ -250,6 +313,7 @@ describe('CameraPermissionPanel', () => {
     const stopTrack = vi.fn();
     const stream = {
       getTracks: () => [{ stop: stopTrack }],
+      getVideoTracks: () => [],
     } as unknown as MediaStream;
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,

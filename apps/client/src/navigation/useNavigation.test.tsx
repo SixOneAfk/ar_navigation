@@ -40,7 +40,7 @@ describe('useNavigation (real JSON wiring)', () => {
     stubFetchWithRealNavigationJson();
     const navigation = parseBuildingNavigation(navigationJson);
     const entranceId = navigation.namedLocations?.Entrance;
-    const studentDepId = navigation.namedLocations?.Student_Dep;
+    const studentDepId = navigation.namedLocations?.['Student_Dep(Room 100.)'];
     const entrance = navigation.points.find((point) => point.id === entranceId);
     const studentDep = navigation.points.find((point) => point.id === studentDepId);
     expect(entrance).toBeDefined();
@@ -53,10 +53,12 @@ describe('useNavigation (real JSON wiring)', () => {
     act(() => result.current.observePlayerPosition(result.current.initialPosition!));
     expect(result.current.currentPointId).toBe('x5y52');
 
-    expect(result.current.availableDestinations).toEqual([
+    expect(result.current.availableDestinations).toHaveLength(Object.keys(navigation.namedLocations ?? {}).length);
+    expect(result.current.availableDestinations).toEqual(expect.arrayContaining([
       { id: 'x5y52', name: 'Entrance' },
-      { id: 'x31y35', name: 'Student Department' },
-    ]);
+      { id: 'x31y35', name: 'Student Department(Room 100.)' },
+      { id: 'x35y67', name: 'Room 101' },
+    ]));
 
     const expectedInitialPosition = navigationPointToThreePosition(entrance!, modelFrame, CAMERA_HEIGHT);
     expect(result.current.initialPosition?.x).toBeCloseTo(expectedInitialPosition.x);
@@ -143,9 +145,13 @@ describe('useNavigation (real JSON wiring)', () => {
 
     act(() => result.current.observePlayerPosition(new THREE.Vector3(0.5, CAMERA_HEIGHT, 0)));
     expect(result.current.currentPointId).toBe('E');
+    expect(result.current.destinationId).toBe('C');
+    expect(result.current.activeRoute?.points).toEqual(['E', 'A', 'B', 'C']);
     act(() => result.current.observePlayerPosition(new THREE.Vector3(0, CAMERA_HEIGHT, 0)));
     expect(result.current.currentPointId).toBe('E');
     expect(result.current.routingPointId).toBe('A');
+    act(() => result.current.observePlayerPosition(new THREE.Vector3(0, CAMERA_HEIGHT, 0), true));
+    expect(result.current.currentPointId).toBe('A');
     act(() => result.current.navigateTo('B'));
     expect(result.current.activeRoute?.points).toEqual(['A', 'B']);
 

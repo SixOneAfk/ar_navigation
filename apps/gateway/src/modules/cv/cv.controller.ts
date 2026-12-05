@@ -6,12 +6,11 @@ import {
   Get,
   HttpException,
   Post,
-  Query,
 } from '@nestjs/common';
 import { CvScanDto } from './dto/cv-scan.dto';
 import { CvStructuralLinesDto } from './dto/cv-structural-lines.dto';
-import { CvPhotoRouteDto } from './dto/cv-photo-route.dto';
 import { CvSceneAnalysisDto } from './dto/cv-scene-analysis.dto';
+import { CvLocalizationDto } from './dto/cv-localization.dto';
 import { PositioningGrpcClient } from '../position/grpc/positioning-grpc.client';
 
 type MarkerPosition = {
@@ -85,86 +84,44 @@ export class CvController {
     console.log('[GATEWAY:CvController] Initialized');
   }
 
-  private async forwardPhotoRoute(path: string, body?: CvPhotoRouteDto) {
+  private async forwardLocalization(path: string, body?: CvLocalizationDto) {
     try {
-      const response = await fetch(
-        `${this.cvServiceBaseUrl}/api/v1/photo-route${path}`,
-        {
-          method: body ? 'POST' : 'GET',
-          headers: { 'Content-Type': 'application/json' },
-          body: body ? JSON.stringify(body) : undefined,
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
+      const response = await fetch(`${this.cvServiceBaseUrl}/api/v1/localization${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(15_000),
+      });
       if (!response.ok) {
         if (response.status === 400 || response.status === 422) {
-          const detail = (await response.text()).slice(0, 240);
-          throw new BadRequestException(`Photo route rejected: ${detail}`);
+          throw new BadRequestException(`Localization rejected: ${(await response.text()).slice(0, 240)}`);
         }
-        throw new BadGatewayException('Photo route service returned an error');
+        throw new BadGatewayException('Localization service returned an error');
       }
       return (await response.json()) as Record<string, unknown>;
     } catch (error) {
       if (error instanceof HttpException) throw error;
-      throw new BadGatewayException(
-        'Photo route service is unavailable or timed out',
-      );
+      throw new BadGatewayException('Localization service is unavailable or timed out');
     }
   }
 
-  @Get('photo-route')
-  photoRoute(@Query('reload') reload?: string) {
-    if (reload !== undefined && reload !== 'true' && reload !== 'false') {
-      throw new BadRequestException('reload must be true or false');
-    }
-    return this.forwardPhotoRoute(reload === 'true' ? '?reload=true' : '');
+  @Get('localization/references')
+  localizationReferences() {
+    return this.forwardLocalization('/references');
   }
 
-  @Post('photo-route/match')
-  matchPhotoRoute(@Body() dto: CvPhotoRouteDto) {
+  @Post('localization/match')
+  matchLocalization(@Body() dto: CvLocalizationDto) {
     if (
-      typeof dto.image_payload !== 'string' ||
-      !dto.image_payload ||
-      dto.image_payload.length > 2_000_000
+      typeof dto.image_payload !== 'string' || !dto.image_payload || dto.image_payload.length > 2_000_000 ||
+      typeof dto.revision !== 'string' || !dto.revision || dto.revision.length > 64 ||
+      !Array.isArray(dto.reference_ids) || dto.reference_ids.length > 256 ||
+      dto.reference_ids.some((id) => typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) ||
+      new Set(dto.reference_ids).size !== dto.reference_ids.length
     ) {
-      throw new BadRequestException('A base64 image up to 2 MB is required');
+      throw new BadRequestException('Invalid localization frame, revision, or reference IDs');
     }
-    if (
-      typeof dto.expected_point_id !== 'string' ||
-      !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(dto.expected_point_id) ||
-      typeof dto.revision !== 'string' ||
-      !dto.revision ||
-      dto.revision.length > 64
-    ) {
-      throw new BadRequestException(
-        'A valid expected point and reference revision are required',
-      );
-    }
-    const settings: Array<[number | undefined, number, number]> = [
-      [dto.minimum_score, 0.4, 0.95],
-      [dto.minimum_margin, 0.05, 0.5],
-      [dto.minimum_visible_fraction, 0.05, 0.8],
-    ];
-    if (
-      settings.some(
-        ([value, low, high]) =>
-          value !== undefined &&
-          (typeof value !== 'number' ||
-            !Number.isFinite(value) ||
-            value < low ||
-            value > high),
-      )
-    ) {
-      throw new BadRequestException('Invalid photo route thresholds');
-    }
-    return this.forwardPhotoRoute('/match', {
-      image_payload: dto.image_payload,
-      expected_point_id: dto.expected_point_id,
-      revision: dto.revision,
-      minimum_score: dto.minimum_score,
-      minimum_margin: dto.minimum_margin,
-      minimum_visible_fraction: dto.minimum_visible_fraction,
-    });
+    return this.forwardLocalization('/match', dto);
   }
 
   @Post('scene-analysis')

@@ -30,6 +30,20 @@ describe('CvController', () => {
     jest.restoreAllMocks();
   });
 
+  it('forwards localization reference IDs without an expected route point', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ status: 'no_match', confidence: 0 }), { status: 200 }),
+    );
+    const payload = { image_payload: 'jpeg', reference_ids: ['ref-1'], revision: 'abc' };
+    expect(await controller.matchLocalization(payload)).toEqual({ status: 'no_match', confidence: 0 });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000/api/v1/localization/match',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(payload) }),
+    );
+    expect(() => controller.matchLocalization({ ...payload, reference_ids: ['../bad'] })).toThrow(BadRequestException);
+    expect(() => controller.matchLocalization({ ...payload, reference_ids: ['ref-1', 'ref-1'] })).toThrow(BadRequestException);
+  });
+
   it('forwards a frame and returns only the CV result metadata', async () => {
     const recalibration = {
       recalibrated: true,
@@ -198,72 +212,6 @@ describe('CvController', () => {
   it('rejects a request without an image', async () => {
     await expect(controller.scan({})).rejects.toBeInstanceOf(
       BadRequestException,
-    );
-  });
-
-  it('loads and reloads photo references without calling positioning', async () => {
-    const catalog = { points: [], ready: false };
-    const fetchMock = jest
-      .spyOn(global, 'fetch')
-      .mockImplementation(() =>
-        Promise.resolve(new Response(JSON.stringify(catalog), { status: 200 })),
-      );
-    expect(await controller.photoRoute('true')).toEqual(catalog);
-    expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://localhost:8000/api/v1/photo-route?reload=true',
-    );
-    expect(positioningGrpcClient.estimatePosition).not.toHaveBeenCalled();
-  });
-
-  it('forwards photo matching and its thresholds without position corrections', async () => {
-    const match = {
-      recognized_point_id: 'point-02',
-      expected_matched: true,
-      diagnostic_only: true,
-    };
-    const fetchMock = jest
-      .spyOn(global, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify(match), { status: 200 }));
-    const request = {
-      image_payload: 'jpeg',
-      expected_point_id: 'point-02',
-      revision: 'abc',
-      minimum_score: 0.7,
-      minimum_margin: 0.15,
-      minimum_visible_fraction: 0.2,
-    };
-    expect(await controller.matchPhotoRoute(request)).toEqual(match);
-    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual(
-      request,
-    );
-    expect(fetchMock.mock.calls[0][1]?.signal).toBeDefined();
-    expect(positioningGrpcClient.estimatePosition).not.toHaveBeenCalled();
-  });
-
-  it('rejects invalid photo matching input before forwarding', () => {
-    expect(() => controller.matchPhotoRoute({})).toThrow(BadRequestException);
-    expect(() =>
-      controller.matchPhotoRoute({
-        image_payload: 'jpeg',
-        expected_point_id: '../bad',
-        revision: 'abc',
-      }),
-    ).toThrow(BadRequestException);
-    expect(() =>
-      controller.matchPhotoRoute({
-        image_payload: 'jpeg',
-        expected_point_id: 'point-01',
-        revision: 'abc',
-        minimum_score: Number.NaN,
-      }),
-    ).toThrow(BadRequestException);
-    expect(() => controller.photoRoute('invalid')).toThrow(BadRequestException);
-  });
-
-  it('reports photo matching service errors', async () => {
-    jest.spyOn(global, 'fetch').mockRejectedValue(new Error('unavailable'));
-    await expect(controller.photoRoute()).rejects.toBeInstanceOf(
-      BadGatewayException,
     );
   });
 

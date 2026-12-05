@@ -1,11 +1,124 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Connect, type Plugin } from 'vite';
+import { appendFile, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import basicSsl from '@vitejs/plugin-basic-ssl';
+
+const localHttps = {
+  key: readFileSync(new URL('./localhost-key.pem', import.meta.url)),
+  cert: readFileSync(new URL('./lan-cert.pem', import.meta.url)),
+};
+
+type NavigationTerminalLog = {
+  component: string;
+  level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+  message: string;
+  timestamp: string;
+};
+
+const navigationLogPath = fileURLToPath(new URL('./navigation-events.log', import.meta.url));
+const persistedNavigationEvents = new Set([
+  'NavigationData',
+  'NavigationEntrance',
+  'NavigationTracker',
+  'NavigationPointChange',
+  'NavigationPointEnter',
+  'NavigationPointExit',
+  'NavigationLocation',
+  'NavigationLoadError',
+  'NavigationAlignment',
+]);
+
+function installNavigationTerminalLogBridge(middlewares: Connect.Server) {
+  middlewares.use('/__navigation-terminal-log', (request, response) => {
+    if (request.method !== 'POST') {
+      response.statusCode = 405;
+      response.end();
+      return;
+    }
+
+    let body = '';
+    let tooLarge = false;
+    request.on('data', (chunk) => {
+      body += chunk.toString();
+      if (body.length > 8192) {
+        tooLarge = true;
+        response.statusCode = 413;
+        response.end();
+        request.destroy();
+      }
+    });
+    request.on('end', () => {
+      if (tooLarge) return;
+      try {
+        const entry = JSON.parse(body) as NavigationTerminalLog;
+        if (
+          typeof entry.message !== 'string' ||
+          typeof entry.component !== 'string' ||
+          !entry.component.startsWith('Navigation') ||
+          !['DEBUG', 'INFO', 'WARN', 'ERROR'].includes(entry.level)
+        ) {
+          response.statusCode = 400;
+          response.end();
+          return;
+        }
+
+        process.stdout.write(`${entry.message}\n`);
+        if (persistedNavigationEvents.has(entry.component)) {
+          appendFile(
+            navigationLogPath,
+            `${JSON.stringify({ ...entry, recordedAt: new Date().toISOString() })}\n`,
+            'utf8',
+            (error) => {
+              if (error) {
+                process.stderr.write(`[NAVIGATION] Failed to save event: ${String(error)}\n`);
+                response.statusCode = 500;
+              } else {
+                response.statusCode = 204;
+              }
+              response.end();
+            },
+          );
+          return;
+        }
+
+        response.statusCode = 204;
+        response.end();
+      } catch (error) {
+        void error;
+        response.statusCode = 400;
+        response.end();
+      }
+    });
+  });
+}
+
+const navigationTerminalLogPlugin: Plugin = {
+  name: 'navigation-terminal-log-bridge',
+  configureServer(server) {
+    installNavigationTerminalLogBridge(server.middlewares);
+  },
+  configurePreviewServer(server) {
+    installNavigationTerminalLogBridge(server.middlewares);
+  },
+};
 
 export default defineConfig({
-  plugins: [react(), basicSsl()],
+  plugins: [react(), navigationTerminalLogPlugin],
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/three/')) return 'three-core';
+          if (id.includes('/node_modules/@react-three/fiber/')) return 'three-fiber';
+          if (id.includes('/node_modules/@react-three/drei/')) return 'three-drei';
+          if (id.includes('/node_modules/react/')) return 'react-vendor';
+        },
+      },
+    },
+  },
   server: {
-    https: {},
+    https: localHttps,
     host: true,
     port: 5173,
     allowedHosts: true,
@@ -20,5 +133,11 @@ export default defineConfig({
       protocol: 'wss',
       clientPort: 443,
     },
+  },
+  preview: {
+    https: localHttps,
+    host: true,
+    port: 4175,
+    strictPort: true,
   },
 });

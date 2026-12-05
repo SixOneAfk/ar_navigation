@@ -1,14 +1,23 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo } from 'react';
 import { Html, useGLTF } from '@react-three/drei';
 import { GroupProps } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ModelSceneFrame } from '../navigation/navigationData';
+import { BUILDING_MODEL_URL } from '../utils/modelAssets';
 
 type ModelSceneProps = {
   modelPath: string;
   enableModel?: boolean;
+  graphVisible?: boolean;
   onModelFrame?: (frame: ModelSceneFrame) => void;
 } & GroupProps;
+
+export function setEmbeddedGraphVisibility(scene: THREE.Object3D, modelPath: string, visible: boolean) {
+  if (modelPath !== BUILDING_MODEL_URL) return;
+  scene.traverse((object) => {
+    if (/^branch\d+$/.test(object.name)) object.visible = visible;
+  });
+}
 
 /**
  * CHANGE FROM INITIAL MAIN CLONE
@@ -39,13 +48,17 @@ type ModelSceneProps = {
 function CorridorModel({
   modelPath,
   onModelFrame,
+  graphVisible = true,
   ...props
 }: ModelSceneProps) {
   const gltf = useGLTF(modelPath);
-  const scene = gltf.scene.clone();
+  const scene = useMemo(() => gltf.scene.clone(), [gltf.scene]);
+  useLayoutEffect(() => {
+    setEmbeddedGraphVisibility(scene, modelPath, graphVisible);
+  }, [scene, modelPath, graphVisible]);
 
   // Measure the imported bounds for diagnostics and centering only.
-  const box = new THREE.Box3().setFromObject(scene);
+  const box = useMemo(() => new THREE.Box3().setFromObject(scene), [scene]);
   const size = new THREE.Vector3();
   box.getSize(size);
   const center = new THREE.Vector3();
@@ -181,7 +194,7 @@ function FloorFallback() {
             color: '#1f2a3d',
           }}
         >
-          Add public/Floor 1__full_GRAPH_no_fence.glb to load the building model.
+          Building model unavailable or loading.
         </div>
       </Html>
     </group>

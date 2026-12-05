@@ -16,7 +16,7 @@ Primary capabilities:
 - Device motion/orientation driven camera and movement
 - Graph-based route planning over building navigation JSON
 - Optional floor/wall structural line detection from camera frames
-- Optional photo-route matching against reference images
+- Optional CV localization against graph-linked reference images
 - Optional scene analysis (object + OCR text overlays)
 - Telemetry and CV correction decision pipeline through gateway to gRPC position service
 
@@ -72,19 +72,19 @@ flowchart LR
   Client -->|/api/v1/position/telemetry| Gateway
   Client -->|/api/v1/cv/structural-lines| Gateway
   Client -->|/api/v1/cv/scan| Gateway
-  Client -->|/api/v1/cv/photo-route| Gateway
-  Client -->|/api/v1/cv/photo-route/match| Gateway
+  Client -->|/api/v1/cv/localization/references| Gateway
+  Client -->|/api/v1/cv/localization/match| Gateway
   Client -->|/api/v1/cv/scene-analysis| Gateway
 
   Gateway -->|HTTP POST /api/v1/route| CoreHTTP[Core Backend HTTP\nNestJS\nhttp://localhost:3001]
   Gateway -->|gRPC EstimatePosition| CoreGRPC[Core Backend gRPC\nPositioningService\nlocalhost:50051]
   Gateway -->|HTTP /api/v1/recalibrate| CV[CV Service\nFastAPI\nhttp://localhost:8000]
   Gateway -->|HTTP /api/v1/structural-lines| CV
-  Gateway -->|HTTP /api/v1/photo-route*| CV
+  Gateway -->|HTTP /api/v1/localization/*| CV
   Gateway -->|HTTP /api/v1/scene-analysis| CV
 
   CoreHTTP -->|load graph data| NavJSON[(building_navigation.json)]
-  Client -->|load model| GLB[(Floor 1_Rotated_Points.glb)]
+  Client -->|load model| GLB[(Floor 1__full_GRAPH_removed_fence.glb)]
   Client -->|load nav points| NavJSON
 ```
 
@@ -144,11 +144,10 @@ Primary scene components:
   - Computes/recomputes shortest path route via navigation graph utilities
   - Tracks route deviation and arrival conditions
 
-- `usePhotoRoute`
-  - Loads point references from gateway/CV
-  - Captures periodic full-frame JPEGs
-  - Sends match requests with thresholds
-  - Maintains confirmation streak logic and progression through route points
+- `useCvLocalization`
+  - Loads reference photos from gateway/CV
+  - Selects nearby references by graph distance
+  - Confirms matches before snapping to the reference position
   - Enforces no frame queueing (next tick only after current completes)
 
 - `useSceneAnalysis`
@@ -211,8 +210,8 @@ Primary scene components:
     - Calls gRPC `EstimatePosition`
 
 - CV:
-  - `GET /api/v1/cv/photo-route?reload=true|false`
-  - `POST /api/v1/cv/photo-route/match`
+  - `GET /api/v1/cv/localization/references`
+  - `POST /api/v1/cv/localization/match`
   - `POST /api/v1/cv/scene-analysis`
   - `POST /api/v1/cv/structural-lines`
   - `POST /api/v1/cv/scan`
@@ -287,8 +286,8 @@ For `POST /api/v1/cv/scan`:
 ### 8.1 FastAPI endpoints
 
 - `GET /health`
-- `GET /api/v1/photo-route`
-- `POST /api/v1/photo-route/match`
+- `GET /api/v1/localization/references`
+- `POST /api/v1/localization/match`
 - `POST /api/v1/scene-analysis`
 - `POST /api/v1/structural-lines`
 - `POST /api/v1/recalibrate`
@@ -308,11 +307,9 @@ For `POST /api/v1/cv/scan`:
   - multiple solvePnP variants and candidate scoring
   - confidence score composition from visual and prior terms
 
-- Photo route matcher (`route_photo_matching.py`)
-  - route manifest + point references from `route_photos/route.json`
-  - SIFT feature extraction and geometric verification
-  - overlap/coverage/error checks
-  - scoring and ambiguity handling
+- Localization matcher (`localization_matching.py`)
+  - reference photos and graph poses from `localization_references/catalog.json`
+  - SIFT feature extraction, geometric verification and ambiguity handling
 
 - Scene analysis (`scene_analysis.py`)
   - optional YOLOE object segmentation
@@ -327,7 +324,7 @@ For `POST /api/v1/cv/scan`:
 ### 8.3 CV request constraints and behavior
 
 - Base64 payload validation and decode checks
-- Dimension constraints (for photo-route and scene-analysis)
+- Dimension constraints (for localization and scene-analysis)
 - Non-queueing design in frontend hooks and panel
 - Gateway timeout protections on forwarded requests
 
@@ -367,9 +364,9 @@ Proto: `proto/positioning.proto`
   - `POST /api/v1/cv/scan`
   - image payload + optional estimated pose + heading + sequencing
 
-- Photo route match request:
-  - `POST /api/v1/cv/photo-route/match`
-  - image payload + expected point + revision + thresholds
+- Localization match request:
+  - `POST /api/v1/cv/localization/match`
+  - image payload + active reference IDs + catalog revision
 
 - Scene analysis request:
   - `POST /api/v1/cv/scene-analysis`
@@ -435,26 +432,26 @@ sequenceDiagram
   G-->>C: recalibration + optional positionEstimate + correctionDecision
 ```
 
-### 10.4 Photo route flow
+### 10.4 CV localization flow
 
 ```mermaid
 sequenceDiagram
-  participant C as usePhotoRoute
+  participant C as useCvLocalization
   participant G as Gateway
   participant V as CV Service
 
-  C->>G: GET /api/v1/cv/photo-route
-  G->>V: GET /api/v1/photo-route
+  C->>G: GET /api/v1/cv/localization/references
+  G->>V: GET /api/v1/localization/references
   V-->>G: catalog + revision
   G-->>C: catalog
 
   loop interval (no overlap)
-    C->>C: capture full frame
-    C->>G: POST /api/v1/cv/photo-route/match
-    G->>V: POST /api/v1/photo-route/match
-    V-->>G: matched/no_match/ambiguous
+    C->>C: capture camera frame
+    C->>G: POST /api/v1/cv/localization/match
+    G->>V: POST /api/v1/localization/match
+    V-->>G: matched/no_match
     G-->>C: result
-    C->>C: update streak/progress/confirmations
+    C->>C: confirm the pose and snap to its graph point
   end
 ```
 
@@ -480,7 +477,7 @@ sequenceDiagram
 ## 12. Assets and Shared Data
 
 - GLB model:
-  - `apps/client/public/Floor 1_Rotated_Points.glb`
+  - `apps/client/public/Floor 1__full_GRAPH_removed_fence.glb`
 - Navigation graph JSON:
   - `apps/client/public/building_navigation.json`
 - Optional wall references:
@@ -496,7 +493,7 @@ sequenceDiagram
 - AbortController used to cancel stale/overlapping operations
 - Gateway applies frame sequence stale filtering by session for `/cv/scan`
 - CV scene analyzer uses lock and busy response to prevent concurrent heavy inference
-- Structural-line processing and photo-route include strict validation and bounded payload sizes
+- Structural-line processing and localization include validation and bounded payload sizes
 
 ## 14. Current Architectural Constraints and Notes
 

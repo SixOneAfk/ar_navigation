@@ -90,10 +90,15 @@ Use the ngrok HTTPS URL on the phone. In dev mode, the frontend now proxies same
 Select `Enable Gyro` for pitch-aware wall tracking. In Camera, select `Enable
 Camera`, then turn on `Floor and wall analysis` if needed. Floor/wall and object
 analysis are off by default; simply enabling the camera sends no CV frames.
+Use **Hide Model** and **Hide Graph** in the menu or Camera panel to control
+the building and graph separately. Hiding the graph also hides the route line,
+but navigation and the direction arrow remain active.
+The app requests zoom 1 when supported. If the view is too wide, use the Camera
+lens selector to choose the normal rear lens when the browser exposes it.
+Browser zoom values and lens labels vary; verify the view and recalibrate the
+horizontal FOV for the selected lens before relying on metric pose estimates.
 Enabled floor analysis sends centered 640x480 JPEG frames at up to five frames per
 second as base64 JSON to `POST /api/v1/cv/structural-lines`. Requests never overlap.
-Photo Route pauses both optional CV modes while running. Pausing or completing
-the route resumes only the modes you previously enabled.
 
 Up to three connected floor-wall boundaries and wall outlines are drawn over the live video. The panel also shows boundary confidence, camera pitch and roll, candidate counts, CV processing time, and full round-trip time. Stable high-confidence roll estimates are used as a bounded correction for the Three.js camera orientation. When the camera points more than 30 degrees down, wall-pose estimation pauses while floor and roll tracking continue.
 
@@ -115,8 +120,8 @@ Preparation needs network access and installs the optional Ultralytics runtime
 and YOLOE model. It preserves the base CPU torch and headless OpenCV dependencies.
 The optional runtime/model use AGPL-3.0. Camera requests never download weights.
 
-Enable `Object analysis` in Camera or Photo Route; it runs only with an active
-camera and while Photo Route is paused. Cyan contours show predicted objects.
+Enable `Object analysis` in Camera; it runs only with an active
+camera. Cyan contours show predicted objects.
 `Read text` in Camera optionally adds Tesseract OCR in pink; it is off by default.
 The confidence slider and separate object/OCR timings are in Camera. Disable the
 object switch to stop further requests and clear overlays. An inference already
@@ -124,13 +129,10 @@ running on the server may finish. Detections are diagnostic, not navigation fixe
 
 ## Optional notes
 
-- New photo-route experiment: open `Photo Route` and follow [PHOTO_ROUTE_GUIDE.md](PHOTO_ROUTE_GUIDE.md).
-  Points 1 through 4 need real photos; point 5 is disabled without deleting its files.
-  Photo Route preserves the full portrait/landscape camera image. A finish dialog
-  appears after the last enabled point is confirmed. The old wall-pose
-  catalog is disabled for the new model; floor tracking remains available.
+- The old wall-pose catalog is disabled for the current model; floor tracking remains available.
+- CV localization references are configured in `apps/cv-service/localization_references/catalog.json`.
 
-- The client loads the building model from `apps/client/public/Floor 1_Rotated_Points.glb`.
+- The client loads the building model from `apps/client/public/Floor 1__full_GRAPH_removed_fence.glb`, exported from `Floor 1__full_GRAPH_removed_fence.blend`.
 - If you only want to demo the web UI, `npm run start:dev:all` is usually enough.
 - Route query API through gateway: `POST /api/v1/position/route` from the frontend, or `POST http://localhost:3000/api/v1/position/route` directly, with `{ "startNode": "N101", "targetNode": "N201" }`.
 - Structural-line API through gateway: `POST /api/v1/cv/structural-lines` from the frontend, or `POST http://localhost:3000/api/v1/cv/structural-lines` directly.

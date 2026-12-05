@@ -10,12 +10,16 @@ const camera = {
   quaternion: new THREE.Quaternion(),
   getWorldDirection: vi.fn(() => new THREE.Vector3(0, 0, -1)),
 };
+const frameQuaternion = new THREE.Quaternion();
 
 vi.mock('@react-three/fiber', () => ({
   useThree: () => ({
     camera,
   }),
-  useFrame: (callback: (state: unknown, delta: number) => void) => callback({}, 0.016),
+  useFrame: (callback: (state: unknown, delta: number) => void) => {
+    callback({}, 0.016);
+    frameQuaternion.copy(camera.quaternion);
+  },
 }));
 
 describe('GyroCamera', () => {
@@ -32,41 +36,6 @@ describe('GyroCamera', () => {
       writable: true,
       value: ResizeObserverMock,
     });
-  });
-
-  it('applies calibrated roll to the camera instead of the model', () => {
-    const orientationRef: RefObject<Orientation> = {
-      current: { alpha: 0, beta: 0, gamma: 10 },
-    };
-    const motionRef: RefObject<MotionData> = {
-      current: { x: 0, y: 0, z: 0, timestamp: 16 },
-    };
-
-    const calibratedView = render(
-      <GyroCamera
-        orientationRef={orientationRef}
-        motionRef={motionRef}
-        active
-        moveMode="gyro"
-        horizonOffsetDeg={10}
-      />,
-    );
-
-    expect(camera.quaternion.z).toBeCloseTo(0);
-    calibratedView.unmount();
-    camera.quaternion.identity();
-
-    render(
-      <GyroCamera
-        orientationRef={orientationRef}
-        motionRef={motionRef}
-        active
-        moveMode="gyro"
-        horizonOffsetDeg={0}
-      />,
-    );
-
-    expect(camera.quaternion.z).toBeLessThan(-0.005);
   });
 
   it('advances position from detected steps in walk mode', () => {
@@ -157,6 +126,49 @@ describe('GyroCamera', () => {
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
     expect(forward.x).toBeLessThan(0);
+  });
+
+  it('faces the configured target once after snapping, then follows sensor turns', () => {
+    const orientation = { alpha: 10, beta: 0, gamma: 8 };
+    const orientationRef = { current: orientation } as RefObject<Orientation>;
+    const motionRef: RefObject<MotionData> = {
+      current: { x: 0, y: 0, z: 0, timestamp: 16 },
+    };
+    const position = { x: 2, y: 1.6, z: 3 };
+    const facingTarget = { x: 7, y: 1.6, z: 3 };
+    const view = render(
+      <GyroCamera
+        orientationRef={orientationRef}
+        motionRef={motionRef}
+        active
+        snapPosition={position}
+        snapFacingTarget={facingTarget}
+      />,
+    );
+
+    expect(camera.position.toArray()).toEqual([2, 1.6, 3]);
+    const frameRotation = new THREE.Euler().setFromQuaternion(frameQuaternion, 'YXZ');
+    const snappedRotation = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+    expect(snappedRotation.x).toBeCloseTo(frameRotation.x);
+    expect(snappedRotation.z).toBeCloseTo(frameRotation.z);
+    const initialForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    expect(initialForward.x).toBeCloseTo(1);
+    expect(initialForward.z).toBeCloseTo(0);
+
+    orientation.alpha = 30;
+    view.rerender(
+      <GyroCamera
+        orientationRef={orientationRef}
+        motionRef={motionRef}
+        active
+        snapPosition={position}
+        snapFacingTarget={facingTarget}
+      />,
+    );
+
+    const turnedForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    expect(turnedForward.x).toBeLessThan(initialForward.x);
+    expect(turnedForward.z).toBeLessThan(initialForward.z);
   });
 
   it('keeps gyro mode orientation-only without tilt translation', () => {

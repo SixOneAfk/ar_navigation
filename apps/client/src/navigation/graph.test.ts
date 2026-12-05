@@ -173,7 +173,7 @@ describe('navigation graph', () => {
   it('routes mapped named locations in both directions using branches[] connections', () => {
     const navigation = parseBuildingNavigation(navigationJson);
     const entranceId = navigation.namedLocations?.Entrance;
-    const studentDepartmentId = navigation.namedLocations?.Student_Dep;
+    const studentDepartmentId = navigation.namedLocations?.['Student_Dep(Room 100.)'];
     expect(entranceId).toBe('x5y52');
     expect(studentDepartmentId).toBe('x31y35');
     expect(navigation.points.some((p) => p.id === entranceId)).toBe(true);

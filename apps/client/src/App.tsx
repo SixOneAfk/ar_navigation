@@ -12,11 +12,19 @@ import { VirtualJoystick, type JoystickValue } from './components/VirtualJoystic
 import { useGyroscope } from './hooks/useGyroscope';
 import { useCompass } from './hooks/useCompass';
 import { useAcceleration } from './hooks/useAcceleration';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
+import * as THREE from 'three';
 import { useNavigation } from './navigation/useNavigation';
 import type { ModelSceneFrame } from './navigation/navigationData';
 import { calculateRollBiasDeg } from './utils/cvRoll';
-import { BUILDING_MODEL_NAME, BUILDING_MODEL_URL, WALL_POSE_ENABLED, WALL_POSE_PAUSED_MESSAGE } from './utils/modelAssets';
+import {
+  BUILDING_MODEL_NAME,
+  BUILDING_MODEL_POSITION,
+  BUILDING_MODEL_URL,
+  WALL_POSE_ENABLED,
+  WALL_POSE_PAUSED_MESSAGE,
+} from './utils/modelAssets';
+import { resolveCvLocalizationSnap } from './navigation/cvSnap';
 import {
   parseWallReferenceCatalog,
   type CameraPoseSnapshot,
@@ -24,7 +32,6 @@ import {
 } from './utils/wallReferences';
 
 const INITIAL_NAV_POSITION = { x: 0, y: 1.6, z: 3.5 };
-const MODEL_SCENE_POSITION: [number, number, number] = [0, 0, -4];
 const MODEL_PATH = BUILDING_MODEL_URL;
 const DEFAULT_STEP_THRESHOLD = 1.15;
 const DEFAULT_STEP_DEBOUNCE_MS = 350;
@@ -37,7 +44,7 @@ const CV_ROLL_MAX_APPLY_STEP_DEG = 1.5;
 const CV_ROLL_MIN_RESIDUAL_DEG = 0.25;
 const CV_ROLL_MAX_BIAS_DEG = 12;
 type MoveMode = 'off' | 'gyro' | 'buttons' | 'walk';
-type PanelId = 'camera' | 'photo-route' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | null;
+type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | null;
 
 /**
  * CHANGE FROM INITIAL MAIN CLONE
@@ -75,6 +82,7 @@ export default function App() {
   const [headingDegrees, setHeadingDegrees] = useState(0);
   const [modelFrame, setModelFrame] = useState<ModelSceneFrame | null>(null);
   const [modelVisible, setModelVisible] = useState(true);
+  const [graphVisible, setGraphVisible] = useState(true);
   const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y);
   const [horizonOffsetDeg, setHorizonOffsetDeg] = useState(0);
   const lastCvHorizonAppliedAtRef = useRef(0);
@@ -87,7 +95,10 @@ export default function App() {
   const [wallReferenceError, setWallReferenceError] = useState<string | null>(
     WALL_POSE_ENABLED ? null : WALL_POSE_PAUSED_MESSAGE,
   );
-  const [photoRouteSnapPosition, setPhotoRouteSnapPosition] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [snapPosition, setSnapPosition] = useState<{ x: number; y: number; z: number } | null>(null);
+  const [snapFacingTarget, setSnapFacingTarget] = useState<{ x: number; y: number; z: number } | null>(null);
+  const orbitControlsRef = useRef<ElementRef<typeof OrbitControls>>(null);
+  const pendingLocalizationSnapRef = useRef(false);
 
   const accelConfig = useMemo(
     () => ({
@@ -130,11 +141,6 @@ export default function App() {
       requestAccelPermission(),
     ]);
   };
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setHeadingDegrees(headingRef.current.fusedHeadingDeg), 250);
-    return () => window.clearInterval(timer);
-  }, [headingRef]);
 
   useEffect(() => {
     setJoystick({ x: 0, y: 0 });
@@ -251,26 +257,16 @@ export default function App() {
     lastCvHorizonAppliedAtRef.current = now;
   };
 
-  const handlePhotoRoutePointConfirmed = ({
-    pointId,
-    pointName,
-    nodeId,
-  }: {
-    pointId: string;
-    pointName: string;
-    nodeId: string | null;
-  }) => {
-    if (!nodeId) return;
-    const target = navigation.worldPoints.find((point) => point.id === nodeId);
-    if (!target) {
-      console.warn(`[PHOTO-ROUTE] Confirmed ${pointId} (${pointName}) mapped to ${nodeId}, but this node does not exist in building_navigation.json.`);
-      return;
+  const handleLocalizationConfirmed = (reference: { id: string; pointId: string; facingTarget: string | null }) => {
+    const { position, facingTarget: target } = resolveCvLocalizationSnap(reference, navigation.worldPoints);
+    pendingLocalizationSnapRef.current = true;
+    setSnapPosition({ x: position.x, y: position.y, z: position.z });
+    setSnapFacingTarget(target ? { x: target.x, y: target.y, z: target.z } : null);
+    cameraPoseRef.current.position = { x: position.x, y: position.y, z: position.z };
+    navigation.observePlayerPosition(new THREE.Vector3(position.x, position.y, position.z), true);
+    if (target) {
+      setHeadingDegrees((Math.atan2(target.x - position.x, position.z - target.z) * 180 / Math.PI + 360) % 360);
     }
-    setPhotoRouteSnapPosition({
-      x: target.position.x,
-      y: target.position.y,
-      z: target.position.z,
-    });
   };
 
   return (
@@ -287,9 +283,11 @@ export default function App() {
         wallReferenceError={wallReferenceError}
         modelVisible={modelVisible}
         onModelVisibilityChange={setModelVisible}
-        photoRouteOpen={openPanel === 'photo-route'}
-        onClosePhotoRoute={() => setOpenPanel(null)}
-        onPhotoRoutePointConfirmed={handlePhotoRoutePointConfirmed}
+        graphVisible={graphVisible}
+        onGraphVisibilityChange={setGraphVisible}
+        localizationGraph={navigation.graph}
+        localizationPointId={navigation.routingPointId}
+        onLocalizationConfirmed={handleLocalizationConfirmed}
       />
 
 
@@ -308,10 +306,6 @@ export default function App() {
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'camera'}
               onClick={() => togglePanel('camera')}>
               Camera
-            </button>
-            <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'photo-route'}
-              onClick={() => togglePanel('photo-route')}>
-              Photo Route
             </button>
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'gyro'}
               onClick={() => togglePanel('gyro')}>
@@ -342,6 +336,14 @@ export default function App() {
               onClick={() => setModelVisible((current) => !current)}
             >
               {modelVisible ? 'Hide Model' : 'Show Model'}
+            </button>
+            <button
+              type="button"
+              className="control-dock__btn control-dock__submenu-btn"
+              data-active={!graphVisible}
+              onClick={() => setGraphVisible((current) => !current)}
+            >
+              {graphVisible ? 'Hide Graph' : 'Show Graph'}
             </button>
           </div>
         )}
@@ -657,7 +659,8 @@ export default function App() {
           <ModelScene
             modelPath={MODEL_PATH}
             enableModel
-            position={MODEL_SCENE_POSITION}
+            graphVisible={graphVisible}
+            position={BUILDING_MODEL_POSITION}
             onModelFrame={setModelFrame}
           />
         )}
@@ -666,9 +669,10 @@ export default function App() {
           initialPosition={navigation.initialPosition}
           points={navigation.worldPoints}
           onPlayerPosition={navigation.observePlayerPosition}
+          onPlayerHeading={setHeadingDegrees}
         />
 
-        <NavigationRouteLine route={navigation.activeRoute} points={navigation.worldPoints} />
+        {graphVisible && <NavigationRouteLine route={navigation.activeRoute} points={navigation.worldPoints} />}
 
         <NavigationArrow
           route={navigation.activeRoute}
@@ -691,13 +695,24 @@ export default function App() {
           verticalAxis={verticalAxis}
           debugVerticalEnabled={debugVerticalEnabled}
           horizonOffsetDeg={horizonOffsetDeg}
-          snapPosition={photoRouteSnapPosition}
+          snapPosition={snapPosition}
+          snapFacingTarget={snapFacingTarget}
+          onSnapApplied={(camera) => {
+            if (!pendingLocalizationSnapRef.current) return;
+            pendingLocalizationSnapRef.current = false;
+            const controls = orbitControlsRef.current;
+            if (controls) {
+              const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+              controls.target.copy(camera.position).add(forward);
+              controls.update();
+            }
+          }}
           sensitivity={1}
           onPoseChange={(pose) => { cameraPoseRef.current = pose; }}
         />
 
         {/* OrbitControls only when gyro is off (mouse/touch drag on desktop) */}
-        {!cameraActive && <OrbitControls target={[0, 1.2, 0]} />}
+        {!cameraActive && <OrbitControls ref={orbitControlsRef} target={[0, 1.2, 0]} />}
       </Canvas>
     </div>
   );
