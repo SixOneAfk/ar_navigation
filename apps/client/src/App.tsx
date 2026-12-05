@@ -71,7 +71,9 @@ type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'naviga
  */
 
 export default function App() {
-  const [openPanel, setOpenPanel] = useState<PanelId>('navigation');
+  // Nothing is open on start: the camera view is the main screen and every
+  // panel lives in the Menu.
+  const [openPanel, setOpenPanel] = useState<PanelId>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [stepThreshold, setStepThreshold] = useState(DEFAULT_STEP_THRESHOLD);
   const [stepDebounceMs, setStepDebounceMs] = useState(DEFAULT_STEP_DEBOUNCE_MS);
@@ -210,8 +212,19 @@ export default function App() {
   }, [navigation.initialPosition]);
 
   const format = (value: number) => value.toFixed(3);
+  // Picking a panel closes the menu list, so only one overlay covers the view.
   const togglePanel = (panel: Exclude<PanelId, null>) => {
     setOpenPanel((current) => (current === panel ? null : panel));
+    setMenuOpen(false);
+  };
+  const closePanel = () => setOpenPanel(null);
+  const toggleMenu = () => {
+    if (openPanel) {
+      setOpenPanel(null);
+      setMenuOpen(true);
+      return;
+    }
+    setMenuOpen((current) => !current);
   };
   const navigationStatusProps = {
     buildingName: navigation.buildingName,
@@ -309,7 +322,8 @@ export default function App() {
           type="button"
           className="control-dock__btn"
           data-active={menuOpen}
-          onClick={() => setMenuOpen((current) => !current)}
+          aria-expanded={menuOpen}
+          onClick={toggleMenu}
         >
           Menu
         </button>
@@ -362,25 +376,27 @@ export default function App() {
         )}
       </div>
 
-      <CompassWidget
-        headingRef={headingRef}
-        compassHeadingRef={compassHeadingRef}
-        orientationRef={orientationRef}
-        enabled={compassActive}
-        horizonOffsetDeg={horizonOffsetDeg}
-        onCalibrateHorizon={(currentRollDeg) => setHorizonOffsetDeg(currentRollDeg)}
-        onResetHorizon={() => setHorizonOffsetDeg(0)}
-        activeRoute={navigation.activeRoute}
-        currentPointId={navigation.currentPointId}
-        isOpen={openPanel === 'compass'}
-        onToggle={() => togglePanel('compass')}
-      />
+      {openPanel === 'compass' && (
+        <CompassWidget
+          headingRef={headingRef}
+          compassHeadingRef={compassHeadingRef}
+          orientationRef={orientationRef}
+          enabled={compassActive}
+          horizonOffsetDeg={horizonOffsetDeg}
+          onCalibrateHorizon={(currentRollDeg) => setHorizonOffsetDeg(currentRollDeg)}
+          onResetHorizon={() => setHorizonOffsetDeg(0)}
+          activeRoute={navigation.activeRoute}
+          currentPointId={navigation.currentPointId}
+          onClose={closePanel}
+        />
+      )}
 
-      {openPanel !== 'gyro' && (
+      {openPanel === 'navigation' && (
         <NavigationStatus
           {...navigationStatusProps}
-          isOpen={openPanel === 'navigation'}
-          onToggle={() => togglePanel('navigation')}
+          isOpen
+          collapsible={false}
+          onClose={closePanel}
         />
       )}
 

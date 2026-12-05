@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HeadingData, Orientation } from '../hooks/useGyroscope';
 import { CompassWidget } from './CompassWidget';
 
@@ -65,4 +65,24 @@ describe('CompassWidget sensor diagnostics', () => {
     expect(screen.getByText('Reference: WebKit compass is magnetic; absolute alpha is browser/OS reference. No true-north declination is applied.')).toBeTruthy();
     expect(screen.getByText('Compass needle source: real compass (webkitCompassHeading) (93.0 deg)')).toBeTruthy();
   });
+
+  it('works as a menu panel with a Close button', () => {
+    const onClose = vi.fn();
+    render(
+      <CompassWidget
+        headingRef={headingRef}
+        orientationRef={orientationRef}
+        enabled
+        horizonOffsetDeg={0}
+        onCalibrateHorizon={() => undefined}
+        onResetHorizon={() => undefined}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Compass' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close compass panel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
+

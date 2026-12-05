@@ -15,6 +15,8 @@ type CompassWidgetProps = {
   currentPointId?: string | null;
   isOpen?: boolean;
   onToggle?: () => void;
+  /** When set, the widget shows a Close button instead of collapsing (menu panel mode). */
+  onClose?: () => void;
 };
 
 const EMPTY_HEADING: HeadingData = {
@@ -51,6 +53,7 @@ export function CompassWidget({
   currentPointId = null,
   isOpen = true,
   onToggle,
+  onClose,
 }: CompassWidgetProps) {
   const [heading, setHeading] = useState<HeadingData>(EMPTY_HEADING);
   const [rollDeg, setRollDeg] = useState(0);
@@ -166,9 +169,18 @@ export function CompassWidget({
 
   return (
     <section className="compass-widget" aria-live="polite" data-confidence={confidenceTone}>
-      <button type="button" className="compass-widget__collapse-toggle compass-widget__title" onClick={onToggle} aria-expanded>
-        <span aria-hidden="true">▾</span> Compass
-      </button>
+      {onClose ? (
+        <>
+          <h2 className="compass-widget__title">Compass</h2>
+          <button type="button" className="panel-close-btn" onClick={onClose} aria-label="Close compass panel">
+            Close
+          </button>
+        </>
+      ) : (
+        <button type="button" className="compass-widget__collapse-toggle compass-widget__title" onClick={onToggle} aria-expanded>
+          <span aria-hidden="true">▾</span> Compass
+        </button>
+      )}
       <div className="compass-widget__dial" aria-label="Compass dial">
         <span className="compass-widget__north">N</span>
         <span className="compass-widget__east">E</span>

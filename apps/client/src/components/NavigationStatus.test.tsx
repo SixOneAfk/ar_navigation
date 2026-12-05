@@ -30,4 +30,26 @@ describe('NavigationStatus', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Navigate' }));
     expect(onNavigate).toHaveBeenCalledWith('C');
   });
+
+  it('works as a menu panel: Close button instead of a collapse toggle', () => {
+    const onClose = vi.fn();
+    render(
+      <NavigationStatus
+        buildingName="Scene"
+        currentPointId={null}
+        debugSnapshot={null}
+        debugEnabled={false}
+        loadError={null}
+        alignmentWarning={null}
+        isOpen
+        collapsible={false}
+        onClose={onClose}
+      />,
+    );
+
+    expect(screen.queryByText('Scene')).toBeNull();
+    expect(screen.queryByRole('button', { name: /▾ Navigation/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close navigation panel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

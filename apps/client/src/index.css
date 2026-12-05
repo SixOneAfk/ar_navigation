@@ -1273,3 +1273,79 @@ body,
   width: 100%;
   margin-bottom: 0.75rem;
 }
+
+/* ── Menu panels ───────────────────────────────────────────────
+   The camera view is the main screen. Every panel opens from the Menu, one at
+   a time, in the same place: a card below the Menu button on wide screens and
+   a bottom sheet above it on phones. Kept last so it wins over the older
+   per-panel positions above. */
+.camera-panel,
+.gyro-panel,
+.accel-panel,
+.calibration-panel,
+.compass-widget,
+.navigation-status:not(.navigation-status--inline) {
+  position: absolute;
+  top: 4.5rem;
+  right: auto;
+  bottom: auto;
+  left: 1rem;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 2rem));
+  max-height: calc(100% - 6rem);
+  overflow-y: auto;
+  padding: 1rem;
+  border: 1px solid #ced8e6;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1f2f47;
+  backdrop-filter: blur(8px);
+}
+
+/* Room for the Close button in every panel header. */
+.navigation-status:not(.navigation-status--inline) .navigation-status__heading {
+  padding-right: 3.5rem;
+}
+
+.compass-widget h2.compass-widget__title {
+  font-size: 1rem;
+}
+
+@media (max-width: 640px) {
+  .camera-panel,
+  .gyro-panel,
+  .accel-panel,
+  .calibration-panel,
+  .compass-widget,
+  .navigation-status:not(.navigation-status--inline) {
+    top: auto;
+    right: 0.75rem;
+    bottom: 4.25rem;
+    left: 0.75rem;
+    width: auto;
+    max-height: min(65vh, calc(100% - 6rem));
+    border-radius: 16px;
+  }
+
+  .control-dock {
+    top: auto;
+    bottom: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+    right: 0.75rem;
+  }
+
+  .control-dock > .control-dock__btn {
+    justify-self: start;
+    min-width: 8rem;
+    min-height: 44px;
+  }
+
+  /* The open menu list sits above the Menu button. */
+  .control-dock__submenu {
+    order: -1;
+    max-height: min(65vh, calc(100vh - 6rem));
+    overflow-y: auto;
+  }
+}

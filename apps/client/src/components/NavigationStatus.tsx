@@ -28,6 +28,8 @@ type NavigationStatusProps = {
   };
   isOpen?: boolean;
   onToggle?: () => void;
+  /** When set, the panel shows a Close button (menu panel mode). */
+  onClose?: () => void;
   collapsible?: boolean;
   className?: string;
 };
@@ -72,6 +74,7 @@ export function NavigationStatus({
   voiceGuidance,
   isOpen = true,
   onToggle,
+  onClose,
   collapsible = true,
   className = 'navigation-status',
 }: NavigationStatusProps) {
@@ -99,7 +102,11 @@ export function NavigationStatus({
             <span aria-hidden="true">▾</span> Navigation
           </button>
         ) : <h2>Navigation</h2>}
-        {buildingName && <span>{buildingName}</span>}
+        {onClose ? (
+          <button type="button" className="panel-close-btn" onClick={onClose} aria-label="Close navigation panel">
+            Close
+          </button>
+        ) : buildingName && <span>{buildingName}</span>}
       </div>
       <div>Current location: <strong>{currentPointId
         ? availableDestinations.find((destination) => destination.id === currentPointId)?.name ?? 'On route'
