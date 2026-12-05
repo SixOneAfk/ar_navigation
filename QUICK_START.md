@@ -23,6 +23,15 @@ Set up the Python CV service (one-time setup):
 npm run setup:cv-service
 ```
 
+Create HTTPS certificates for the client (one-time, per machine). Phone camera,
+motion sensors and voice need HTTPS. The files are git-ignored; without them the
+dev server falls back to plain HTTP. With [mkcert](https://github.com/FiloSottile/mkcert),
+replace `192.168.x.x` with your laptop's LAN IP:
+
+```bash
+cd apps/client && mkcert -key-file localhost-key.pem -cert-file lan-cert.pem localhost 127.0.0.1 192.168.x.x
+```
+
 ## Launch the app
 
 ### Option 1: Full stack with CV service (recommended)

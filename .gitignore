@@ -14,3 +14,9 @@ __pycache__/
 
 # Local CV models
 apps/cv-service/models/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+
+# Local HTTPS certificates for the Vite dev server (machine-specific, contain a private key)
+apps/client/*.pem

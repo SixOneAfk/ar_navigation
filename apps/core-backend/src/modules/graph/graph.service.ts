@@ -23,7 +23,7 @@ export class GraphService {
     return {
       nodeSchema: {
         type: 'object',
-        required: ['id', 'x', 'y', 'row', 'column'],
+        required: ['id', 'x', 'y'],
         properties: {
           id: { type: 'string' },
           x: { type: 'number' },

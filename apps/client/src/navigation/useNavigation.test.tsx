@@ -35,7 +35,7 @@ function stubFetchWithRealNavigationJson() {
   })));
 }
 
-describe('useNavigation (real JSON wiring)', () => {
+describe('useNavigation (real JSON wiring)', { timeout: 20_000 }, () => {
   it('loads named locations and starts at the mapped Entrance point', async () => {
     stubFetchWithRealNavigationJson();
     const navigation = parseBuildingNavigation(navigationJson);
@@ -49,7 +49,8 @@ describe('useNavigation (real JSON wiring)', () => {
     const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT));
 
     await waitFor(() => expect(result.current.loadError).toBeNull());
-    await waitFor(() => expect(result.current.initialPosition).not.toBeNull());
+    // Parsing the real ~10 MB navigation JSON can exceed the 1 s default under load.
+    await waitFor(() => expect(result.current.initialPosition).not.toBeNull(), { timeout: 10_000 });
     act(() => result.current.observePlayerPosition(result.current.initialPosition!));
     expect(result.current.currentPointId).toBe('x5y52');
 
@@ -69,7 +70,8 @@ describe('useNavigation (real JSON wiring)', () => {
   it('routes the mapped Entrance to Student Department using branches[]', async () => {
     stubFetchWithRealNavigationJson();
     const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT));
-    await waitFor(() => expect(result.current.initialPosition).not.toBeNull());
+    // Parsing the real ~10 MB navigation JSON can exceed the 1 s default under load.
+    await waitFor(() => expect(result.current.initialPosition).not.toBeNull(), { timeout: 10_000 });
     act(() => result.current.observePlayerPosition(result.current.initialPosition!));
 
     act(() => {
@@ -92,7 +94,8 @@ describe('useNavigation (real JSON wiring)', () => {
     const studentDepWorldPosition = navigationPointToThreePosition(studentDep, modelFrame, CAMERA_HEIGHT);
 
     const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT));
-    await waitFor(() => expect(result.current.initialPosition).not.toBeNull());
+    // Parsing the real ~10 MB navigation JSON can exceed the 1 s default under load.
+    await waitFor(() => expect(result.current.initialPosition).not.toBeNull(), { timeout: 10_000 });
 
     act(() => {
       result.current.observePlayerPosition(studentDepWorldPosition);

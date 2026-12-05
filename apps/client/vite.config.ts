@@ -1,12 +1,22 @@
-import { defineConfig, type Connect, type Plugin } from 'vite';
-import { appendFile, readFileSync } from 'node:fs';
+import type { Connect, Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
+import { appendFile, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 
-const localHttps = {
-  key: readFileSync(new URL('./localhost-key.pem', import.meta.url)),
-  cert: readFileSync(new URL('./lan-cert.pem', import.meta.url)),
-};
+// The LAN certificates are machine-specific and not committed. Without them the
+// dev server falls back to plain HTTP (phone sensors and camera need HTTPS, so
+// generate the .pem files for device testing; see QUICK_START.md).
+const keyUrl = new URL('./localhost-key.pem', import.meta.url);
+const certUrl = new URL('./lan-cert.pem', import.meta.url);
+const localHttps = existsSync(keyUrl) && existsSync(certUrl)
+  ? { key: readFileSync(keyUrl), cert: readFileSync(certUrl) }
+  : undefined;
+if (!localHttps && !process.env.VITEST) {
+  process.stderr.write(
+    '[vite] localhost-key.pem / lan-cert.pem not found: serving over HTTP. Phone sensors and camera require HTTPS.\n',
+  );
+}
 
 type NavigationTerminalLog = {
   component: string;
@@ -133,6 +143,9 @@ export default defineConfig({
       protocol: 'wss',
       clientPort: 443,
     },
+  },
+  test: {
+    environment: 'jsdom',
   },
   preview: {
     https: localHttps,

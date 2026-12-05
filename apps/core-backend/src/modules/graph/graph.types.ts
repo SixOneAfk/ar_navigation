@@ -2,8 +2,9 @@ export type GraphNode = {
   id: string;
   x: number;
   y: number;
-  row: number;
-  column: number;
+  /** Grid cell; absent for connector points that sit outside the grid. */
+  row?: number;
+  column?: number;
 };
 
 export type GraphEdge = {

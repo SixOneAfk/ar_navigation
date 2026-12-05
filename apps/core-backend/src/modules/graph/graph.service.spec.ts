@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { GraphService } from './graph.service';
 import { DatabaseService } from '../database/database.service';
 import { GraphEdge, GraphNode } from './graph.types';
@@ -45,10 +47,39 @@ describe('GraphService', () => {
   it('loads the Blender points and branch distances from the shared JSON asset', async () => {
     const graphData = await new DatabaseService().getGraphData();
 
-    expect(graphData.nodes).toHaveLength(4650);
-    expect(graphData.edges).toHaveLength(8362);
-    expect(graphData.nodes[0]).toMatchObject({ id: 'P0', x: -36.2585, y: -39.4197 });
-    expect(graphData.edges[0]).toEqual({ id: 'B0', from: 'P0', to: 'P1', distance: 1 });
+    // Compare against the live file so the test survives map re-exports.
+    const raw = JSON.parse(
+      readFileSync(
+        resolve(
+          __dirname,
+          '../../../../client/public/building_navigation.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      points: Array<{ id: string; x: number; y: number }>;
+      branches: Array<{
+        id: string;
+        from: string;
+        to: string;
+        distance: number;
+      }>;
+    };
+
+    expect(graphData.nodes).toHaveLength(raw.points.length);
+    expect(graphData.edges).toHaveLength(raw.branches.length);
+    expect(graphData.nodes[0]).toMatchObject({
+      id: raw.points[0].id,
+      x: raw.points[0].x,
+      y: raw.points[0].y,
+    });
+    const [firstBranch] = raw.branches;
+    expect(graphData.edges[0]).toEqual({
+      id: firstBranch.id,
+      from: firstBranch.from,
+      to: firstBranch.to,
+      distance: firstBranch.distance,
+    });
   });
 
   it('throws when node does not exist', async () => {
