@@ -15,6 +15,8 @@ import { useAcceleration } from './hooks/useAcceleration';
 import { useEffect, useMemo, useRef, useState, type ElementRef } from 'react';
 import * as THREE from 'three';
 import { useNavigation } from './navigation/useNavigation';
+import { useVoiceGuidance } from './hooks/useVoiceGuidance';
+import type { GuidancePose } from './navigation/voiceGuidance';
 import type { ModelSceneFrame } from './navigation/navigationData';
 import { calculateRollBiasDeg } from './utils/cvRoll';
 import {
@@ -84,6 +86,16 @@ export default function App() {
   const [modelVisible, setModelVisible] = useState(true);
   const [graphVisible, setGraphVisible] = useState(true);
   const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y);
+  const voicePoseRef = useRef<GuidancePose | null>(null);
+  const voiceGuidance = useVoiceGuidance({
+    route: navigation.activeRoute,
+    worldPoints: navigation.worldPoints,
+    destinationName: navigation.availableDestinations.find(
+      (destination) => destination.id === navigation.activeRoute?.destination,
+    )?.name ?? null,
+    routeMessage: navigation.routeMessage,
+    poseRef: voicePoseRef,
+  });
   const [horizonOffsetDeg, setHorizonOffsetDeg] = useState(0);
   const lastCvHorizonAppliedAtRef = useRef(0);
   const cameraPoseRef = useRef<CameraPoseSnapshot>({
@@ -216,6 +228,7 @@ export default function App() {
     onNavigate: navigation.navigateTo,
     onCancelNavigation: navigation.cancelNavigation,
     headingDegrees,
+    voiceGuidance,
   };
 
   const applyCvHorizonCorrection = ({
@@ -670,6 +683,7 @@ export default function App() {
           points={navigation.worldPoints}
           onPlayerPosition={navigation.observePlayerPosition}
           onPlayerHeading={setHeadingDegrees}
+          poseRef={voicePoseRef}
         />
 
         {graphVisible && <NavigationRouteLine route={navigation.activeRoute} points={navigation.worldPoints} />}

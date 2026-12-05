@@ -20,6 +20,12 @@ type NavigationStatusProps = {
   onNavigate?: (destinationId: string) => void;
   onCancelNavigation?: () => void;
   headingDegrees?: number;
+  voiceGuidance?: {
+    supported: boolean;
+    enabled: boolean;
+    toggle: () => void;
+    lastUtterance: string | null;
+  };
   isOpen?: boolean;
   onToggle?: () => void;
   collapsible?: boolean;
@@ -63,6 +69,7 @@ export function NavigationStatus({
   onNavigate,
   onCancelNavigation,
   headingDegrees = 0,
+  voiceGuidance,
   isOpen = true,
   onToggle,
   collapsible = true,
@@ -120,6 +127,27 @@ export function NavigationStatus({
           </button>
           {activeRoute && onCancelNavigation && (
             <button type="button" onClick={onCancelNavigation}>Cancel</button>
+          )}
+        </div>
+      )}
+      {voiceGuidance && (
+        <div className="navigation-status__voice">
+          <button
+            type="button"
+            className="navigation-status__voice-toggle"
+            aria-pressed={voiceGuidance.enabled}
+            onClick={voiceGuidance.toggle}
+            disabled={!voiceGuidance.supported}
+          >
+            {voiceGuidance.enabled ? 'Voice guidance: On' : 'Voice guidance: Off'}
+          </button>
+          {!voiceGuidance.supported && (
+            <span className="navigation-status__voice-caption">Speech is not supported in this browser.</span>
+          )}
+          {voiceGuidance.enabled && voiceGuidance.lastUtterance && (
+            <span className="navigation-status__voice-caption" aria-hidden="true">
+              “{voiceGuidance.lastUtterance}”
+            </span>
           )}
         </div>
       )}

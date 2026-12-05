@@ -1,14 +1,17 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { WorldNavigationPoint } from '../navigation/navigationData';
 import { createDebugLogger } from '../utils/debugLogger';
+import type { GuidancePose } from '../navigation/voiceGuidance';
 
 type NavigationTrackerProps = {
   initialPosition: THREE.Vector3 | null;
   points: WorldNavigationPoint[];
   onPlayerPosition: (position: THREE.Vector3) => void;
   onPlayerHeading?: (heading: number) => void;
+  /** Receives the latest floor position and facing for voice guidance. */
+  poseRef?: MutableRefObject<GuidancePose | null>;
 };
 
 const POSITION_SAMPLE_INTERVAL_SECONDS = 0.1;
@@ -18,6 +21,7 @@ export function NavigationTracker({
   points,
   onPlayerPosition,
   onPlayerHeading,
+  poseRef,
 }: NavigationTrackerProps) {
   const { camera } = useThree();
   const initializedRef = useRef(false);
@@ -45,9 +49,11 @@ export function NavigationTracker({
     if (sampleElapsedRef.current < POSITION_SAMPLE_INTERVAL_SECONDS) return;
     sampleElapsedRef.current %= POSITION_SAMPLE_INTERVAL_SECONDS;
     onPlayerPosition(camera.position);
-    if (onPlayerHeading) {
+    if (onPlayerHeading || poseRef) {
       forward.current.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      onPlayerHeading((Math.atan2(forward.current.x, -forward.current.z) * 180 / Math.PI + 360) % 360);
+      const headingDeg = (Math.atan2(forward.current.x, -forward.current.z) * 180 / Math.PI + 360) % 360;
+      onPlayerHeading?.(headingDeg);
+      if (poseRef) poseRef.current = { x: camera.position.x, z: camera.position.z, headingDeg };
     }
   });
 

@@ -582,6 +582,40 @@ body,
   margin-top: 0.75rem;
 }
 
+.navigation-status__voice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+}
+
+/* Large target: it is the one control a walker needs to find again quickly. */
+.navigation-status__voice-toggle {
+  min-height: 48px;
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #1f5fbf;
+  background: #ffffff;
+  color: #1f5fbf;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.navigation-status__voice-toggle[aria-pressed='true'] {
+  background: #1f5fbf;
+  color: #ffffff;
+}
+
+.navigation-status__voice-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.navigation-status__voice-caption {
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
 .navigation-status__warning {
   color: #a01616;
 }

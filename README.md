@@ -36,7 +36,7 @@ npm run start:dev:all
 
 ## Model Assets
 
-The active building model is `apps/client/public/Floor 1_Rotated_Points.glb`.
+The active building model is `apps/client/public/Floor 1__full_GRAPH_removed_fence.glb`.
 The legacy `wall_references.json` belongs to the previous model and is no longer
 loaded. Wall-based pose estimation is intentionally on hold. The old extractor
 assumes one large mesh and cannot generate wall references for the current model;
@@ -47,6 +47,31 @@ it remains available for future work. Floor-line tracking is unaffected.
 Configure reference photos and their graph positions in
 [`apps/cv-service/localization_references/catalog.json`](apps/cv-service/localization_references/catalog.json).
 Multiple images can share a position and facing target, with a unique ID per image.
+
+## Voice Guidance
+
+For walking a route without looking at the screen. Choose a destination, press
+**Navigate**, then **Voice guidance: On** in the Navigation panel (the button
+also unlocks speech on iOS and keeps the screen awake). Hold the phone upright in
+front of you; its camera direction is your facing.
+
+The app speaks short English cues (Web Speech API, no server or network needed):
+
+- Route start and remaining distance every 10 m.
+- Turns: "In 4 meters, turn right." then "Turn right now." Two turns close
+  together become one cue, e.g. "Now step left and continue straight."
+- Facing: "Turn left.", "Slightly right.", "Turn around.", then "Straight ahead."
+  once you face the route again.
+- Sideways drift from the route line: "Drifting right. Step left." (from 0.7 m),
+  "Off route. The path is to your left." (from 1.3 m, before the route is
+  recalculated at 1.75 m).
+- Navigation messages such as recalculation and arrival.
+
+The A* route follows the 0.5 m grid, so the guide first straightens it
+(Douglas–Peucker, 0.6 m) and only announces direction changes of 25° or more.
+Thresholds are at the top of
+[`apps/client/src/navigation/voiceGuidance.ts`](apps/client/src/navigation/voiceGuidance.ts).
+Guidance is only as good as the position estimate (steps/PDR plus CV snaps).
 
 ## Main API Endpoints
 
