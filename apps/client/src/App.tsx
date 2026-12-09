@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { ModelScene } from './components/ModelScene';
 import { CameraPermissionPanel } from './components/CameraPermissionPanel';
+import { MobileNavigation } from './components/MobileNavigation';
 import { CompassWidget } from './components/CompassWidget';
 import { GyroCamera } from './components/GyroCamera';
 import { NavigationStatus } from './components/NavigationStatus';
@@ -46,7 +47,7 @@ const CV_ROLL_MAX_APPLY_STEP_DEG = 1.5;
 const CV_ROLL_MIN_RESIDUAL_DEG = 0.25;
 const CV_ROLL_MAX_BIAS_DEG = 12;
 type MoveMode = 'off' | 'gyro' | 'buttons' | 'walk';
-type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | null;
+type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'navigation' | 'cv' | null;
 
 /**
  * CHANGE FROM INITIAL MAIN CLONE
@@ -71,8 +72,6 @@ type PanelId = 'camera' | 'gyro' | 'accel' | 'calibration' | 'compass' | 'naviga
  */
 
 export default function App() {
-  // Nothing is open on start: the camera view is the main screen and every
-  // panel lives in the Menu.
   const [openPanel, setOpenPanel] = useState<PanelId>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [stepThreshold, setStepThreshold] = useState(DEFAULT_STEP_THRESHOLD);
@@ -85,8 +84,8 @@ export default function App() {
   const [debugVerticalEnabled, setDebugVerticalEnabled] = useState(DEFAULT_VERTICAL_DEBUG_ENABLED);
   const [headingDegrees, setHeadingDegrees] = useState(0);
   const [modelFrame, setModelFrame] = useState<ModelSceneFrame | null>(null);
-  const [modelVisible, setModelVisible] = useState(true);
-  const [graphVisible, setGraphVisible] = useState(true);
+  const [modelVisible, setModelVisible] = useState(false);
+  const [graphVisible, setGraphVisible] = useState(false);
   const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y);
   const voicePoseRef = useRef<GuidancePose | null>(null);
   const voiceGuidance = useVoiceGuidance({
@@ -146,15 +145,40 @@ export default function App() {
   const gyroActive = gyroState === 'granted';
   const compassActive = compassState === 'granted';
   const cameraActive = moveMode === 'buttons' || (gyroActive && moveMode !== 'off');
+  const sensorsReady = moveMode === 'buttons' || (gyroActive && (moveMode !== 'walk' || accelState === 'granted'));
+  const sensorPermissionDenied = gyroState === 'denied' || (moveMode === 'walk' && accelState === 'denied');
+  const sensorsUnsupported = gyroState === 'unsupported' || (moveMode === 'walk' && accelState === 'unsupported');
+  const sensorsInsecure = gyroState === 'insecure' || (moveMode === 'walk' && accelState === 'insecure');
+  const sensorsPending = gyroState === 'requesting' || compassState === 'requesting' || accelState === 'requesting';
 
   const requestSensorPermission = async () => {
-    // Request all sensor services from the same user gesture for mobile browsers.
     await Promise.all([
-      requestGyroPermission(),
-      requestCompassPermission(),
-      requestAccelPermission(),
+      !gyroActive && gyroState !== 'requesting' && requestGyroPermission(),
+      !compassActive && compassState !== 'requesting' && requestCompassPermission(),
+      accelState !== 'granted' && accelState !== 'requesting' && requestAccelPermission(),
     ]);
   };
+
+  const autoStartSensors = useRef(() => {
+    const orientation = window.DeviceOrientationEvent as (typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<string>;
+    }) | undefined;
+    const motion = window.DeviceMotionEvent as (typeof DeviceMotionEvent & {
+      requestPermission?: () => Promise<string>;
+    }) | undefined;
+    // Explicit sensor permissions must start in a user gesture.
+    if (!orientation?.requestPermission && !motion?.requestPermission) void requestGyroPermission();
+    if (!orientation?.requestPermission) void requestCompassPermission();
+    if (!motion?.requestPermission) void requestAccelPermission();
+  });
+
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) autoStartSensors.current();
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setJoystick({ x: 0, y: 0 });
@@ -298,7 +322,21 @@ export default function App() {
   return (
     <div className="app-shell">
       <CameraPermissionPanel
+        autoStart
         isOpen={openPanel === 'camera'}
+        diagnosticsOpen={openPanel === 'cv'}
+        activeRoute={navigation.activeRoute}
+        renderControls={(camera) => (
+          <MobileNavigation camera={camera} navigation={navigation} voice={voiceGuidance}
+            visible={!openPanel && !menuOpen}
+            sensorsReady={sensorsReady}
+            sensorsPending={sensorsPending}
+            sensorMessage={sensorPermissionDenied ? 'Allow motion access in your browser settings, then try again.'
+              : sensorsInsecure ? 'Open the app in a secure browser context to use motion sensors.'
+              : sensorsUnsupported ? 'Motion sensors are unavailable. Use Buttons in Menu → Gyro.'
+              : 'Enable motion sensors for walking guidance.'}
+            requestSensors={() => void requestSensorPermission()} />
+        )}
         onClose={() => setOpenPanel(null)}
         orientationRef={orientationRef}
         orientationActive={gyroActive}
@@ -317,7 +355,7 @@ export default function App() {
       />
 
 
-      <div className="control-dock">
+      <div className="control-dock primary-dock">
         <button
           type="button"
           className="control-dock__btn"
@@ -328,8 +366,16 @@ export default function App() {
           Menu
         </button>
         {menuOpen && (
-          <div className="control-dock__submenu" role="menu" aria-label="Main controls menu">
-            <span className="control-dock__submenu-title">Panels</span>
+          <div className="control-dock__submenu" role="group" aria-label="Main controls menu">
+            <span className="control-dock__submenu-title">Navigation</span>
+            <button type="button" className="control-dock__btn control-dock__submenu-btn"
+              onClick={() => togglePanel('cv')}>
+              CV diagnostics
+            </button>
+            <button type="button" className="control-dock__btn control-dock__submenu-btn"
+              onClick={() => togglePanel('navigation')}>
+              Route details
+            </button>
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'camera'}
               onClick={() => togglePanel('camera')}>
               Camera
@@ -349,10 +395,6 @@ export default function App() {
             <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'compass'}
               onClick={() => togglePanel('compass')}>
               Compass
-            </button>
-            <button type="button" className="control-dock__btn control-dock__submenu-btn" data-active={openPanel === 'navigation'}
-              onClick={() => togglePanel('navigation')}>
-              Navigation
             </button>
 
             <span className="control-dock__submenu-title">View</span>
@@ -423,9 +465,9 @@ export default function App() {
               type="button"
               className="gyro-panel__btn"
               onClick={requestSensorPermission}
-                disabled={gyroState === 'requesting' || compassState === 'requesting'}
+                disabled={sensorsPending}
             >
-                {(gyroState === 'requesting' || compassState === 'requesting') ? 'Requesting…' : 'Enable Sensors (Gyro + Compass + Motion)'}
+                {sensorsPending ? 'Requesting…' : 'Enable Sensors (Gyro + Compass + Motion)'}
             </button>
           </div>
 
@@ -684,15 +726,14 @@ export default function App() {
         <ambientLight intensity={0.6} />
         <directionalLight castShadow position={[8, 12, 8]} intensity={1.2} />
 
-        {modelVisible && (
-          <ModelScene
-            modelPath={MODEL_PATH}
-            enableModel
-            graphVisible={graphVisible}
-            position={BUILDING_MODEL_POSITION}
-            onModelFrame={setModelFrame}
-          />
-        )}
+        <ModelScene
+          modelPath={MODEL_PATH}
+          enableModel
+          graphVisible={graphVisible}
+          position={BUILDING_MODEL_POSITION}
+          onModelFrame={setModelFrame}
+          visible={modelVisible}
+        />
 
         <NavigationTracker
           initialPosition={navigation.initialPosition}

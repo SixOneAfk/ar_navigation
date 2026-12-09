@@ -4,6 +4,7 @@ import {
   cameraPitchFromDeviceOrientation,
   captureImageJpeg,
   captureJpegFrame,
+  captureLocalizationFrame,
   CV_FRAME_HEIGHT,
   CV_FRAME_WIDTH,
   sendCvFrame,
@@ -65,6 +66,21 @@ describe('captureJpegFrame', () => {
     const canvas = {} as HTMLCanvasElement;
 
     expect(captureJpegFrame(video, canvas)).toBeNull();
+  });
+});
+
+describe('captureLocalizationFrame', () => {
+  it('scales the full portrait frame within the localization pixel budget', () => {
+    const drawImage = vi.fn();
+    const video = { readyState: 2, videoWidth: 1080, videoHeight: 1920 } as HTMLVideoElement;
+    const canvas = {
+      width: 0, height: 0,
+      getContext: vi.fn(() => ({ drawImage })),
+      toDataURL: vi.fn(() => 'data:image/jpeg;base64,portrait'),
+    } as unknown as HTMLCanvasElement;
+
+    expect(captureLocalizationFrame(video, canvas)).toBe('data:image/jpeg;base64,portrait');
+    expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1080, 1920, 0, 0, 360, 640);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { graphPointsWithinDistance, type NavigationGraph } from '../navigation/graph';
-import { captureJpegFrame } from '../utils/cvFrame';
+import { captureLocalizationFrame } from '../utils/cvFrame';
 
 type Reference = { id: string; image: string; pointId: string; facingTarget: string | null };
 type Catalog = {
@@ -9,11 +9,32 @@ type Catalog = {
   updateThresholdMeters: number;
   references: Reference[];
 };
+type ReferenceComparison = { reference_id: string; point_id: string; image: string; inliers: number; matches: number };
 type Match = {
   status: 'matched' | 'no_match' | 'busy' | 'references_changed';
   reference_id: string | null;
   point_id: string | null;
   confidence: number;
+  candidates?: Array<ReferenceComparison & {
+    score: number;
+    coverage: number;
+    outline?: Array<[number, number]>;
+  }>;
+  attempts?: Array<ReferenceComparison & { reason: 'insufficient_matches' | 'unstable_geometry' | 'insufficient_inliers' | 'low_coverage' }>;
+  query_features?: number | null;
+  margin?: number | null;
+  processing_time_ms?: number | null;
+  reason?: 'no_references' | 'low_detail' | 'no_geometry' | 'low_score' | 'ambiguous' | null;
+};
+type Frame = {
+  result: Match;
+  image: string;
+  width: number;
+  height: number;
+  roundTripMs: number;
+  candidateCount: number;
+  confirmations: number;
+  decision: 'rejected' | 'confirming' | 'cooldown' | 'already_applied' | 'applied' | 'stale' | 'busy';
 };
 const poseKey = (reference: Reference) => JSON.stringify([reference.pointId, reference.facingTarget]);
 
@@ -32,6 +53,10 @@ export function useCvLocalization(
 ) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState('');
+  const [frame, setFrame] = useState<Frame | null>(null);
+  const [activeReferences, setActiveReferences] = useState<Reference[]>([]);
+  const [processing, setProcessing] = useState(false);
+  const [lastSnap, setLastSnap] = useState<Reference | null>(null);
   const activeRef = useRef<Reference[]>([]);
   const confirmedRef = useRef(onConfirmed);
   confirmedRef.current = onConfirmed;
@@ -58,12 +83,14 @@ export function useCvLocalization(
   useEffect(() => {
     if (!catalog || !graph || !pointId || !graph.has(pointId)) {
       activeRef.current = [];
+      setActiveReferences(activeRef.current);
       anchorRef.current = null;
       return;
     }
     const invalid = index.invalid;
     if (invalid) {
       activeRef.current = [];
+      setActiveReferences(activeRef.current);
       setError(`Localization reference ${invalid.id} has a missing graph point: ${
         !graph.has(invalid.pointId) ? invalid.pointId : invalid.facingTarget
       }.`);
@@ -74,6 +101,7 @@ export function useCvLocalization(
       && graphPointsWithinDistance(graph, anchorRef.current, catalog.updateThresholdMeters).has(pointId)) return;
     const points = graphPointsWithinDistance(graph, pointId, catalog.searchRadiusMeters);
     activeRef.current = Array.from(points).flatMap((point) => index.byPoint.get(point) ?? []);
+    setActiveReferences(activeRef.current);
     if (!activeRef.current.some((reference) => poseKey(reference) === latchRef.current.id)) {
       latchRef.current.id = null;
       latchRef.current.absent = 0;
@@ -83,6 +111,11 @@ export function useCvLocalization(
   }, [catalog, graph, pointId, index]);
 
   useEffect(() => {
+    setFrame(null);
+    setError('');
+    setProcessing(false);
+    setLastSnap(null);
+    latchRef.current = { id: null, absent: 0, appliedAt: 0 };
     if (!enabled) return;
     let disposed = false;
     let timer: number | undefined;
@@ -106,6 +139,8 @@ export function useCvLocalization(
             currentCatalog = next;
             setCatalog(next);
             activeRef.current = [];
+            setActiveReferences(activeRef.current);
+            setFrame(null);
             anchorRef.current = null;
             streakRef.current = { id: null, hits: 0, lastAt: 0 };
           }
@@ -116,33 +151,49 @@ export function useCvLocalization(
         const video = videoRef.current;
         if (!video || !refs.length) return;
         const capturedAt = performance.now();
-        const image = captureJpegFrame(video, canvas);
+        const image = captureLocalizationFrame(video, canvas);
         if (!image) return;
+        setProcessing(true);
         const response = await fetch('/api/v1/cv/localization/match', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
           body: JSON.stringify({ image_payload: image, reference_ids: refs.map((ref) => ref.id), revision: currentCatalog.revision }),
         });
         if (!response.ok) throw new Error(`Localization match returned HTTP ${response.status}: ${(await response.text()).slice(0, 240)}`);
         const result = await response.json() as Match;
-        if (disposed || performance.now() - capturedAt > MAX_FRAME_AGE_MS) return;
+        if (disposed) return;
+        const roundTripMs = Math.round(performance.now() - capturedAt);
+        const report = (decision: Frame['decision'], confirmations = 0) => {
+          setFrame({ result, image, width: canvas.width, height: canvas.height, roundTripMs, candidateCount: refs.length, confirmations, decision });
+        };
+        if (roundTripMs > MAX_FRAME_AGE_MS) {
+          report('stale');
+          return;
+        }
         if (result.status === 'references_changed') {
           currentCatalog = null;
           activeRef.current = [];
+          setActiveReferences(activeRef.current);
+          setFrame(null);
           return;
         }
-        if (result.status === 'busy') return;
+        if (result.status === 'busy') {
+          report('busy');
+          return;
+        }
         const reference = result.status === 'matched' && result.confidence >= 0.6
           ? activeRef.current.find((item) => item.id === result.reference_id && item.pointId === result.point_id)
           : undefined;
         if (!reference) {
           streakRef.current = { id: null, hits: 0, lastAt: 0 };
           if (++latchRef.current.absent >= ABSENCE_FRAMES) latchRef.current.id = null;
+          report('rejected');
           setError('');
           return;
         }
         if (latchRef.current.id === poseKey(reference)) {
           latchRef.current.absent = 0;
           streakRef.current = { id: null, hits: 0, lastAt: 0 };
+          report('already_applied', CONFIRMATIONS);
           setError('');
           return;
         }
@@ -153,18 +204,26 @@ export function useCvLocalization(
         streakRef.current = { id: key, hits, lastAt: now };
         if (hits >= CONFIRMATIONS && (latchRef.current.appliedAt === 0 || now - latchRef.current.appliedAt >= COOLDOWN_MS)) {
           confirmedRef.current(reference);
+          setLastSnap(reference);
           latchRef.current = { id: key, absent: 0, appliedAt: now };
           streakRef.current = { id: null, hits: 0, lastAt: 0 };
+          report('applied', CONFIRMATIONS);
+        } else {
+          report(hits >= CONFIRMATIONS ? 'cooldown' : 'confirming', Math.min(hits, CONFIRMATIONS));
         }
         setError('');
       } catch (caught) {
         if (!disposed) {
           streakRef.current = { id: null, hits: 0, lastAt: 0 };
+          setFrame(null);
           setError(caught instanceof Error ? caught.message : 'Localization request failed.');
         }
       } finally {
         window.clearTimeout(timeout);
-        if (!disposed) timer = window.setTimeout(() => void scan(), INTERVAL_MS);
+        if (!disposed) {
+          setProcessing(false);
+          timer = window.setTimeout(() => void scan(), INTERVAL_MS);
+        }
       }
     };
     void scan();
@@ -176,5 +235,5 @@ export function useCvLocalization(
     };
   }, [enabled, videoRef]);
 
-  return { error, catalog };
+  return { error, catalog, frame, activeReferences, processing, lastSnap, requiredConfirmations: CONFIRMATIONS };
 }

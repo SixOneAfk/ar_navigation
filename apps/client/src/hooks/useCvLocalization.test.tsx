@@ -1,10 +1,10 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { captureJpegFrame } from '../utils/cvFrame';
+import { captureLocalizationFrame } from '../utils/cvFrame';
 import type { NavigationGraph } from '../navigation/graph';
 import { useCvLocalization } from './useCvLocalization';
 
-vi.mock('../utils/cvFrame', () => ({ captureJpegFrame: vi.fn(() => 'jpeg') }));
+vi.mock('../utils/cvFrame', () => ({ captureLocalizationFrame: vi.fn(() => 'jpeg') }));
 
 const graph: NavigationGraph = new Map([
   ['a', { point: { id: 'a', x: 0, y: 0 }, edges: [{ from: 'a', to: 'b', distanceMeters: 2 }] }],
@@ -48,9 +48,14 @@ describe('useCvLocalization', () => {
   });
 
   it('culls disconnected references and confirms once until absence and cooldown', async () => {
-    renderHook(() => useCvLocalization(videoRef, true, graph, 'a', onConfirmed));
+    const { result } = renderHook(() => useCvLocalization(videoRef, true, graph, 'a', onConfirmed));
     await act(() => vi.advanceTimersByTimeAsync(0));
-    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(result.current.frame?.confirmations).toBe(2);
+    expect(result.current.lastSnap).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(result.current.frame?.confirmations).toBe(3);
+    expect(result.current.lastSnap?.id).toBe('one');
     expect(requests.length).toBeGreaterThanOrEqual(3);
     expect(requests.every((ids) => ids.join(',') === 'one')).toBe(true);
     expect(onConfirmed).toHaveBeenCalledTimes(1);
@@ -73,7 +78,7 @@ describe('useCvLocalization', () => {
     rerender({ enabled: false });
     await act(async () => resolve?.({ ok: true, json: async () => ({ status: 'matched', reference_id: 'one', point_id: 'b', confidence: 1 }) }));
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(captureJpegFrame).toHaveBeenCalledTimes(1);
+    expect(captureLocalizationFrame).toHaveBeenCalledTimes(1);
   });
 
   it('switches the active references when the estimated graph position changes', async () => {

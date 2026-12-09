@@ -2,6 +2,7 @@ import base64
 from functools import lru_cache
 import math
 import re
+from time import perf_counter
 from typing import Any, Optional
 
 import numpy as np
@@ -396,11 +397,14 @@ def localization_references() -> dict[str, Any]:
 
 @app.post("/api/v1/localization/match", response_model=MatchResponse)
 def match_localization(payload: MatchRequest) -> MatchResponse:
+    started = perf_counter()
     image = _decode_image(payload.image_payload)
     if image.shape[1] > 1280 or image.shape[0] > 960:
         raise HTTPException(status_code=400, detail="Localization frames must not exceed 1280x960")
     try:
-        return localization_matcher.match(image, payload)
+        result = localization_matcher.match(image, payload)
+        result.processing_time_ms = round((perf_counter() - started) * 1000)
+        return result
     except (ValueError, OSError, cv2.error) as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 

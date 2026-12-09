@@ -164,7 +164,7 @@ function CorridorModel({
       <group {...props}>
         <primitive object={scene} position={modelPosition} />
       </group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.02, 0]}>
+      <mesh visible={props.visible} rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.02, 0]}>
         <circleGeometry args={[10, 64]} />
         <meshStandardMaterial color="#dfe5ee" />
       </mesh>
@@ -211,7 +211,7 @@ export function ModelScene({ modelPath, enableModel = false, ...props }: ModelSc
   }
 
   return (
-    <Suspense fallback={<FloorFallback />}>
+    <Suspense fallback={props.visible === false ? null : <FloorFallback />}>
       <CorridorModel modelPath={modelPath} {...props} />
     </Suspense>
   );

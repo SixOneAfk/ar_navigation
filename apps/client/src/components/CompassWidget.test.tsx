@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HeadingData, Orientation } from '../hooks/useGyroscope';
 import { CompassWidget } from './CompassWidget';
 
@@ -24,6 +24,8 @@ const orientation: Orientation = { alpha: 271, beta: -2, gamma: 4 };
 
 const headingRef = { current: heading } as React.RefObject<HeadingData>;
 const orientationRef = { current: orientation } as React.RefObject<Orientation>;
+
+afterEach(cleanup);
 
 describe('CompassWidget sensor diagnostics', () => {
   it('shows raw device data separately from map bearing and the gyro-driven needle', async () => {

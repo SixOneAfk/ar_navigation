@@ -38,7 +38,11 @@ CV_PID=$!
 
 echo -e "${GREEN}✓ All services started!${NC}"
 echo -e "${BLUE}Endpoints:${NC}"
-echo "  Client:       https://localhost:5173"
+CLIENT_PROTOCOL=http
+if [[ ${NAV_DEV_HTTP:-} != 1 && -f apps/client/localhost-key.pem && -f apps/client/lan-cert.pem ]]; then
+  CLIENT_PROTOCOL=https
+fi
+echo "  Client:       ${CLIENT_PROTOCOL}://localhost:5173"
 echo "  Gateway:      http://localhost:3000"
 echo "  Core Backend: http://localhost:3001"
 echo "  CV Service:   http://localhost:8000 (docs at /docs)"

@@ -4,17 +4,16 @@ import { appendFile, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 
-// The LAN certificates are machine-specific and not committed. Without them the
-// dev server falls back to plain HTTP (phone sensors and camera need HTTPS, so
-// generate the .pem files for device testing; see QUICK_START.md).
+// LAN certificates are local. Allow an HTTP override for device testing.
+const forceHttp = process.env.NAV_DEV_HTTP === '1';
 const keyUrl = new URL('./localhost-key.pem', import.meta.url);
 const certUrl = new URL('./lan-cert.pem', import.meta.url);
-const localHttps = existsSync(keyUrl) && existsSync(certUrl)
+const localHttps = !forceHttp && existsSync(keyUrl) && existsSync(certUrl)
   ? { key: readFileSync(keyUrl), cert: readFileSync(certUrl) }
   : undefined;
-if (!localHttps && !process.env.VITEST) {
+if (!forceHttp && !localHttps && !process.env.VITEST) {
   process.stderr.write(
-    '[vite] localhost-key.pem / lan-cert.pem not found: serving over HTTP. Phone sensors and camera require HTTPS.\n',
+    '[vite] localhost-key.pem / lan-cert.pem not found: serving over HTTP. Phone sensors and camera require a secure context.\n',
   );
 }
 
@@ -139,7 +138,7 @@ export default defineConfig({
         secure: false,
       },
     },
-    hmr: {
+    hmr: forceHttp ? undefined : {
       protocol: 'wss',
       clientPort: 443,
     },

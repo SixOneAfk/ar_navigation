@@ -45,7 +45,10 @@ class LocalizationTests(unittest.TestCase):
     def test_only_active_references_are_loaded_and_matched(self) -> None:
         self.assertEqual(self.match(image(1), ["a"]).reference_id, "a")
         self.assertEqual(len(self.matcher.cache), 1)
-        self.assertEqual(self.match(image(1), ["b"]).status, "no_match")
+        missed = self.match(image(1), ["b"])
+        self.assertEqual(missed.status, "no_match")
+        self.assertEqual(missed.candidates, [])
+        self.assertEqual(missed.attempts[0].image, "b.jpg")
         self.assertEqual(self.match(image(2), ["b"]).point_id, "p2")
         self.assertEqual(len(self.matcher.cache), 2)
 
@@ -67,11 +70,19 @@ class LocalizationTests(unittest.TestCase):
         cv2.imwrite(str(self.matcher.root / "b.jpg"), image(1))
         self.matcher.root.joinpath("catalog.json").write_text(json.dumps(self.manifest))
         self.revision = self.matcher.catalog()[1]
-        self.assertEqual(self.match(image(1), ["a", "b"]).status, "matched")
+        result = self.match(image(1), ["a", "b"])
+        self.assertEqual(result.status, "matched")
+        self.assertEqual([candidate.image for candidate in result.candidates], ["a.jpg", "b.jpg"])
+        self.assertIsNone(result.margin)
 
     def test_ambiguous_different_poses_are_rejected(self) -> None:
         cv2.imwrite(str(self.matcher.root / "b.jpg"), image(1))
-        self.assertEqual(self.match(image(1), ["a", "b"]).status, "no_match")
+        result = self.match(image(1), ["a", "b"])
+        self.assertEqual(result.status, "no_match")
+        self.assertEqual(result.reason, "ambiguous")
+        self.assertIsNone(result.reference_id)
+        self.assertEqual({candidate.image for candidate in result.candidates}, {"a.jpg", "b.jpg"})
+        self.assertTrue(all(candidate.score > 0.9 and candidate.inliers >= 12 for candidate in result.candidates))
 
     def test_endpoint_returns_match_for_active_reference(self) -> None:
         ok, encoded = cv2.imencode(".jpg", image(1))
@@ -84,6 +95,17 @@ class LocalizationTests(unittest.TestCase):
             result = main.match_localization(payload)
         self.assertEqual((result.status, result.reference_id, result.point_id), ("matched", "a", "p1"))
         self.assertGreaterEqual(result.confidence, 0.6)
+        self.assertEqual(result.candidates[0].reference_id, result.reference_id)
+        self.assertGreaterEqual(result.candidates[0].matches, result.candidates[0].inliers)
+        self.assertGreaterEqual(result.query_features, 20)
+        self.assertGreaterEqual(result.processing_time_ms, 0)
+        outline = result.candidates[0].outline
+        self.assertGreaterEqual(len(outline), 3)
+        self.assertTrue(all(0 <= x <= 1 and 0 <= y <= 1 for x, y in outline))
+
+    def test_featureless_frame_has_no_scored_candidate(self) -> None:
+        result = self.match(np.zeros((480, 640, 3), np.uint8), ["a"])
+        self.assertEqual((result.status, result.reason, result.candidates), ("no_match", "low_detail", []))
 
 
 if __name__ == "__main__":

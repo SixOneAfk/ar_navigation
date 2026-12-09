@@ -33,20 +33,26 @@ describe('useGyroscope', () => {
   });
 
   it('handles granted permission', async () => {
-    const requestPermission = vi.fn().mockResolvedValue('granted');
+    let grantOrientation!: (permission: string) => void;
+    const requestOrientation = vi.fn(() => new Promise<string>((resolve) => { grantOrientation = resolve; }));
+    const requestMotion = vi.fn().mockResolvedValue('granted');
     Object.defineProperty(DeviceOrientationEvent, 'requestPermission', {
       configurable: true,
-      value: requestPermission,
+      value: requestOrientation,
     });
     Object.defineProperty(DeviceMotionEvent, 'requestPermission', {
       configurable: true,
-      value: requestPermission,
+      value: requestMotion,
     });
 
     const { result } = renderHook(() => useGyroscope());
 
     await act(async () => {
-      await result.current.requestPermission();
+      const request = result.current.requestPermission();
+      expect(requestOrientation).toHaveBeenCalledOnce();
+      expect(requestMotion).toHaveBeenCalledOnce();
+      grantOrientation('granted');
+      await request;
     });
 
     expect(result.current.state).toBe('granted');

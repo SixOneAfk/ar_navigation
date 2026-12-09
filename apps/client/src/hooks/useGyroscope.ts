@@ -291,7 +291,7 @@ export function useGyroscope() {
     const needsOrientationPermission =
       typeof (DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> })
         .requestPermission === 'function';
-    const needsMotionPermission =
+    const needsMotionPermission = supportsMotion &&
       typeof (DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> })
         .requestPermission === 'function';
 
@@ -299,32 +299,21 @@ export function useGyroscope() {
     setState('requesting');
 
     try {
-      let orientationGranted = false;
-      let motionGranted = false;
-
-      if (supportsOrientation) {
-        if (needsOrientationPermission) {
-          const result = await (
+      let orientation = 'granted';
+      let motion = supportsMotion ? 'granted' : 'unavailable';
+      if (needsOrientationPermission || needsMotionPermission) {
+        [orientation, motion] = await Promise.all([
+          needsOrientationPermission ? (
             DeviceOrientationEvent as unknown as { requestPermission: () => Promise<string> }
-          ).requestPermission();
-          orientationGranted = result === 'granted';
-          logger.current.info('Gyroscope', `Orientation permission ${orientationGranted ? 'granted' : 'denied'}`);
-        } else {
-          orientationGranted = true;
-        }
-      }
-
-      if (supportsMotion) {
-        if (needsMotionPermission) {
-          const result = await (
+          ).requestPermission() : orientation,
+          needsMotionPermission ? (
             DeviceMotionEvent as unknown as { requestPermission: () => Promise<string> }
-          ).requestPermission();
-          motionGranted = result === 'granted';
-          logger.current.info('Gyroscope', `Motion permission ${motionGranted ? 'granted' : 'denied'}`);
-        } else {
-          motionGranted = true;
-        }
+          ).requestPermission() : motion,
+        ]);
       }
+      const orientationGranted = orientation === 'granted';
+      const motionGranted = motion === 'granted';
+      logger.current.info('Gyroscope', `Orientation permission ${orientation}; Motion permission ${motion}`);
 
       if (orientationGranted) {
         attachOrientationListener();

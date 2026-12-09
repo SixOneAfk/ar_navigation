@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   cameraPitchFromDeviceOrientation,
   captureJpegFrame,
@@ -11,9 +11,10 @@ import {
 import { StructuralLineOverlay } from './StructuralLineOverlay';
 import { SceneAnalysisOverlay } from './SceneAnalysisOverlay';
 import { CvAnalysisControls } from './CvAnalysisControls';
+import { CvDiagnostics } from './CvDiagnostics';
 import { useSceneAnalysis } from '../hooks/useSceneAnalysis';
 import { useCvLocalization } from '../hooks/useCvLocalization';
-import type { NavigationGraph } from '../navigation/graph';
+import type { NavigationGraph, NavigationPath } from '../navigation/graph';
 import type { ModelSceneFrame } from '../navigation/navigationData';
 import {
   selectWallReference,
@@ -31,6 +32,12 @@ type CameraState =
   | 'unavailable'
   | 'error';
 type ScanState = 'idle' | 'sending' | 'success' | 'error';
+export type CameraControls = {
+  state: CameraState;
+  message: string;
+  start: () => void;
+  snapState: 'off' | 'waiting' | 'searching' | 'localized' | 'error';
+};
 const MIN_ROLL_CONFIDENCE = 0.65;
 type ZoomCapability = MediaTrackCapabilities & { zoom?: { min: number; max: number } };
 type ZoomConstraints = MediaTrackConstraintSet & { zoom: number };
@@ -65,6 +72,7 @@ function poseFailureMessage(reason: string | null | undefined): string {
 type CameraPermissionPanelProps = {
   isOpen: boolean;
   onClose: () => void;
+  autoStart?: boolean;
   orientationRef?: RefObject<{ beta: number; gamma: number }>;
   orientationActive?: boolean;
   onHorizonCorrectionResolved?: (payload: {
@@ -82,11 +90,15 @@ type CameraPermissionPanelProps = {
   localizationGraph?: NavigationGraph | null;
   localizationPointId?: string | null;
   onLocalizationConfirmed?: (reference: { id: string; pointId: string; facingTarget: string | null }) => void;
+  diagnosticsOpen?: boolean;
+  activeRoute?: NavigationPath | null;
+  renderControls?: (camera: CameraControls) => ReactNode;
 };
 
 export function CameraPermissionPanel({
   isOpen,
   onClose,
+  autoStart = false,
   orientationRef,
   orientationActive = false,
   onHorizonCorrectionResolved,
@@ -101,10 +113,16 @@ export function CameraPermissionPanel({
   localizationGraph = null,
   localizationPointId = null,
   onLocalizationConfirmed = () => {},
+  diagnosticsOpen = false,
+  activeRoute = null,
+  renderControls,
 }: CameraPermissionPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const requestingRef = useRef(false);
+  const mountedRef = useRef(false);
+  const autoStartedRef = useRef(false);
   const captureTimerRef = useRef<number | null>(null);
   const scanInFlightRef = useRef(false);
   const structuralEnabledRef = useRef(false);
@@ -130,9 +148,9 @@ export function CameraPermissionPanel({
   const [sceneEnabled, setSceneEnabled] = useState(false);
   const [sceneConfidence, setSceneConfidence] = useState(0.25);
   const [sceneTextEnabled, setSceneTextEnabled] = useState(false);
-  const [localizationEnabled, setLocalizationEnabled] = useState(false);
+  const [localizationEnabled, setLocalizationEnabled] = useState(true);
   const localization = useCvLocalization(
-    videoRef, localizationEnabled && cameraState === 'granted',
+    videoRef, localizationEnabled && cameraState === 'granted' && Boolean(localizationGraph),
     localizationGraph, localizationPointId, onLocalizationConfirmed,
   );
   const scene = useSceneAnalysis(
@@ -159,13 +177,35 @@ export function CameraPermissionPanel({
   const wallOutlineCount = structuralResult?.wall_outlines?.length
     ?? (structuralResult?.wall_outline ? 1 : 0);
 
+  const stopMediaStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const stopFrameCapture = useCallback(() => {
+    if (captureTimerRef.current !== null) {
+      window.clearInterval(captureTimerRef.current);
+      captureTimerRef.current = null;
+    }
+
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    scanInFlightRef.current = false;
+    rollSamplesRef.current = [];
+  }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       stopFrameCapture();
       stopMediaStream();
     };
-  }, []);
+  }, [stopFrameCapture, stopMediaStream]);
 
   useEffect(() => {
     if (cameraState === 'granted' && structuralEnabled) {
@@ -177,30 +217,9 @@ export function CameraPermissionPanel({
       setFramesProcessed(0);
       setProcessingTimeMs(null);
     }
-    return () => stopFrameCapture();
+    return stopFrameCapture;
     // Camera capture reads live refs; settings must not restart it every render.
-  }, [cameraState, structuralEnabled]);
-
-  function stopMediaStream() {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-  }
-
-  function stopFrameCapture() {
-    if (captureTimerRef.current !== null) {
-      window.clearInterval(captureTimerRef.current);
-      captureTimerRef.current = null;
-    }
-
-    abortControllerRef.current?.abort();
-    abortControllerRef.current = null;
-    scanInFlightRef.current = false;
-    rollSamplesRef.current = [];
-  }
+  }, [cameraState, structuralEnabled, stopFrameCapture]);
 
   function resolveStableRoll(result: StructuralLinesResult) {
     const value = result.camera_roll_deg;
@@ -350,7 +369,8 @@ export function CameraPermissionPanel({
     }, STRUCTURAL_FRAME_INTERVAL_MS);
   }
 
-  async function requestCamera(deviceId?: string) {
+  const requestCamera = useCallback(async (deviceId?: string) => {
+    if (requestingRef.current || (streamRef.current && !deviceId)) return;
     if (!window.isSecureContext) {
       setCameraState('insecure');
       setErrorMessage('');
@@ -362,6 +382,7 @@ export function CameraPermissionPanel({
       return;
     }
 
+    requestingRef.current = true;
     setCameraState('requesting');
     setStructuralResult(null);
     sequenceNumberRef.current = 0;
@@ -385,6 +406,10 @@ export function CameraPermissionPanel({
         },
         audio: false,
       });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
 
       streamRef.current = stream;
       const track = stream.getVideoTracks()[0];
@@ -405,6 +430,7 @@ export function CameraPermissionPanel({
         await videoRef.current.play();
       }
 
+      if (!mountedRef.current) return;
       setCameraState('granted');
       if (navigator.mediaDevices.enumerateDevices) {
         try {
@@ -416,6 +442,7 @@ export function CameraPermissionPanel({
         }
       }
     } catch (error) {
+      if (!mountedRef.current) return;
       stopFrameCapture();
       stopMediaStream();
       if (
@@ -440,8 +467,16 @@ export function CameraPermissionPanel({
       setErrorMessage(
         error instanceof Error ? error.message : 'Unknown camera error',
       );
+    } finally {
+      requestingRef.current = false;
     }
-  }
+  }, [stopFrameCapture, stopMediaStream]);
+
+  useEffect(() => {
+    if (!autoStart || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void requestCamera();
+  }, [autoStart, requestCamera]);
 
   function stopCamera() {
     stopFrameCapture();
@@ -458,6 +493,22 @@ export function CameraPermissionPanel({
     floorEnabled={structuralEnabled} objectsEnabled={sceneEnabled}
     onFloorChange={setFloorAnalysis} onObjectsChange={setSceneEnabled}
   />;
+  const cameraMessage = {
+    idle: 'Enable the rear camera and motion sensors to navigate.',
+    requesting: 'Waiting for camera permission…',
+    granted: '',
+    denied: 'Allow camera access in your browser settings, then try again.',
+    unsupported: 'Camera capture is unavailable in this browser.',
+    insecure: 'Open the app over HTTPS to use the camera.',
+    unavailable: 'No camera was found.',
+    error: errorMessage || 'Could not start the camera.',
+  }[cameraState];
+  const snapDecision = localization.frame?.decision;
+  const snapState = !localizationEnabled ? 'off'
+    : localization.error ? 'error'
+    : cameraState !== 'granted' || !localization.activeReferences.length ? 'waiting'
+    : snapDecision === 'applied' || snapDecision === 'already_applied' ? 'localized'
+    : 'searching';
 
   return (
     <>
@@ -473,6 +524,12 @@ export function CameraPermissionPanel({
         capturedAt={scene.snapshot?.capturedAt ?? 0}
         active={sceneEnabled && cameraState === 'granted'}
       />
+
+      {renderControls?.({ state: cameraState, message: cameraMessage, start: () => void requestCamera(), snapState })}
+      {diagnosticsOpen && <CvDiagnostics localization={localization}
+        pointId={localizationPointId} enabled={localizationEnabled} cameraState={cameraState}
+        cameraMessage={cameraMessage} onStartCamera={requestCamera} route={activeRoute}
+        onToggle={() => setLocalizationEnabled((enabled) => !enabled)} onClose={onClose} />}
 
       {isOpen && (
         <section className="camera-panel">

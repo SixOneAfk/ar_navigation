@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CameraPermissionPanel } from './CameraPermissionPanel';
 import type { ModelSceneFrame } from '../navigation/navigationData';
@@ -93,7 +94,7 @@ describe('CameraPermissionPanel', () => {
     return { getUserMedia, stop };
   }
 
-  it('starts the camera without floor, wall, object, or OCR requests by default', async () => {
+  it('starts the camera without analysis requests when no navigation graph is available', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.spyOn(globalThis, 'fetch');
     render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
@@ -106,6 +107,72 @@ describe('CameraPermissionPanel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(document.querySelector('.structural-line-overlay')).toBeNull();
     expect(document.querySelector('.scene-analysis-overlay')).toBeNull();
+  });
+
+  it('requests camera permission once on startup and respects a manual stop', async () => {
+    const { rerender } = render(<StrictMode><CameraPermissionPanel isOpen onClose={vi.fn()} /></StrictMode>);
+    const camera = prepareCamera();
+    await act(async () => {
+      rerender(<StrictMode><CameraPermissionPanel autoStart isOpen onClose={vi.fn()} /></StrictMode>);
+    });
+    expect(camera.getUserMedia).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Camera' }));
+    expect(camera.stop).toHaveBeenCalledOnce();
+    expect(camera.getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it('stops a stream granted after the app has unmounted', async () => {
+    const stop = vi.fn();
+    let grant!: (stream: MediaStream) => void;
+    const getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => { grant = resolve; }));
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+    const { unmount } = render(<StrictMode><CameraPermissionPanel autoStart isOpen={false} onClose={vi.fn()} /></StrictMode>);
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    unmount();
+    await act(async () => grant({ getTracks: () => [{ stop }] } as unknown as MediaStream));
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('starts CV matching by default and shows rejected candidates without snapping', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => new Response(JSON.stringify(
+      String(url).endsWith('/references') ? {
+        revision: 'v1', searchRadiusMeters: 15, updateThresholdMeters: 1,
+        references: [{ id: 'entrance', pointId: 'entry', facingTarget: null, image: 'images/entrance.jpg' }],
+      } : {
+        status: 'no_match', reason: 'ambiguous', reference_id: null, point_id: null, confidence: 0,
+        query_features: 485, processing_time_ms: 132, margin: 0.03,
+        candidates: [
+          { reference_id: 'entrance', point_id: 'entry', image: 'images/entrance.jpg', score: 0.85, inliers: 24, matches: 29, coverage: 0.3,
+            outline: [[0.1, 0.2], [0.8, 0.2], [0.5, 0.8]] },
+          { reference_id: 'lobby', point_id: 'lobby', image: 'images/lobby.jpg', score: 0.82, inliers: 25, matches: 30, coverage: 0.4 },
+        ],
+        attempts: [{ reference_id: 'side', point_id: 'side', image: 'images/side.jpg', inliers: 0, matches: 3, reason: 'insufficient_matches' }],
+      },
+    )));
+    const onLocalizationConfirmed = vi.fn();
+    render(<CameraPermissionPanel isOpen onClose={vi.fn()} diagnosticsOpen
+      localizationGraph={new Map([['entry', { point: { id: 'entry', x: 0, y: 0 }, edges: [] }]])}
+      activeRoute={{ start: 'entry', destination: 'lobby', points: ['entry', 'lobby'], distanceMeters: 2, directions: [], instructions: [] }}
+      localizationPointId="entry" onLocalizationConfirmed={onLocalizationConfirmed} />);
+    prepareCamera();
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' }));
+    expect(await screen.findByText('The leading candidates were too close to each other.', {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.getAllByText('85%')).toHaveLength(2);
+    expect(screen.getByText('82%')).toBeTruthy();
+    expect(screen.getByAltText('Last frame submitted for CV matching')).toBeTruthy();
+    expect(screen.getByRole('progressbar', { name: 'Snap confirmations' }).getAttribute('value')).toBe('0');
+    expect(screen.getByRole('progressbar', { name: 'Route progress' }).getAttribute('value')).toBe('1');
+    expect(screen.getByRole('meter', { name: 'Match score for entrance.jpg' }).getAttribute('value')).toBe('0.85');
+    expect(document.querySelector('.cv-diagnostics polygon')?.getAttribute('points')).toBe('0.1,0.2 0.8,0.2 0.5,0.8');
+    expect(screen.getByText('Unverified photos (1)')).toBeTruthy();
+    fireEvent.click(screen.getByText('Frame diagnostics'));
+    expect(screen.getByText('132 ms')).toBeTruthy();
+    expect(screen.getByText('3.0 pp')).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/cv/localization/match')).toBe(true);
+    expect(onLocalizationConfirmed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('switch', { name: 'Auto snap on' }));
+    expect(screen.getByText('Snapping is off.')).toBeTruthy();
+    expect(screen.queryByText('82%')).toBeNull();
   });
 
   it('sets neutral zoom when supported and allows switching to another camera', async () => {

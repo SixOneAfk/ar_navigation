@@ -49,6 +49,18 @@ This starts:
 - Core backend on `http://localhost:3001`
 - CV service on `http://localhost:8000` (Swagger UI at `/docs`)
 
+#### Temporary LAN test over HTTP
+
+```bash
+NAV_DEV_HTTP=1 npm run start:dev:all:with-cv
+```
+
+Open the HTTP address using the laptop's LAN IP and forwarded port `5173`.
+In Chrome on Android, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`,
+enter the exact HTTP origin with its port, select **Enabled**, and tap **Relaunch**.
+Open the app and grant camera access. After testing, reset the flag to **Default**
+and restart the stack without `NAV_DEV_HTTP` to use the LAN certificates again.
+
 ### Option 2: Nest services only (without CV)
 
 ```bash
@@ -96,12 +108,20 @@ ngrok http https://localhost:5173
 
 Use the ngrok HTTPS URL on the phone. In dev mode, the frontend now proxies same-origin `/api/*` requests to the gateway on `http://localhost:3000`, so the phone only needs one public URL.
 
-Select `Enable Gyro` for pitch-aware wall tracking. In Camera, select `Enable
-Camera`, then turn on `Floor and wall analysis` if needed. Floor/wall and object
-analysis are off by default; simply enabling the camera sends no CV frames.
-Use **Hide Model** and **Hide Graph** in the menu or Camera panel to control
-the building and graph separately. Hiding the graph also hides the route line,
-but navigation and the direction arrow remain active.
+The app requests camera access on launch and starts available motion sensors.
+If the browser requires a tap for permissions, use **Enable navigation** or select
+a destination under **Where to?** and tap **Go**. An active route offers voice
+guidance and **End route**.
+CV localization is on by default and starts after the camera and map are ready.
+Open **Menu → CV diagnostics** for the analyzed frame with the matched area,
+ranked reference photos and scores, rejected comparisons, route progress, and
+snap confirmations. Expand **Frame diagnostics** for timings or **Reference catalog**
+for the photos in the current search area. The panel includes an auto-snap switch.
+
+The building model and graph overlays start hidden. Use **Show Model** and
+**Show Graph** in the menu or Camera panel to display them. The graph switch also
+controls the route line. The navigation arrow is available with either setting.
+Floor/wall and object analysis are off by default. Enable them in **Menu → Camera**.
 The app requests zoom 1 when supported. If the view is too wide, use the Camera
 lens selector to choose the normal rear lens when the browser exposes it.
 Browser zoom values and lens labels vary; verify the view and recalibrate the

@@ -14,7 +14,8 @@ Put reference photographs in this directory and add each to `catalog.json`:
 `facingTarget` is optional. Paths are relative to this directory. IDs must be
 unique. Several images may use the same graph point and facing target; give each
 image a unique ID and filename. Invalid graph points and
-unreadable images are reported in the camera panel.
+unreadable images are reported in **Menu → CV diagnostics**. The panel shows
+the best-scoring photos and why other comparisons failed geometric verification.
 
 `searchRadiusMeters` limits selection by walking distance along valid graph
 branches; `updateThresholdMeters` controls when the search is refreshed as the
