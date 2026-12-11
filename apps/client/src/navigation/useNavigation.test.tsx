@@ -10,6 +10,9 @@ import {
   type ModelSceneFrame,
 } from './navigationData';
 import navigationJson from '../../public/building_navigation.json?raw';
+import testNavigationJson from '../../public/T_navigation.json?raw';
+import { NAVIGATION_ASSET_NAME, TEST_FACING_POINT_ID, TEST_START_POINT_ID } from '../utils/modelAssets';
+import { resolveCvLocalizationSnap } from './cvSnap';
 
 // Exercises the real hook end-to-end (JSON fetch -> parse -> graph -> A*)
 // instead of re-implementing its logic, so wiring regressions are caught here.
@@ -36,6 +39,62 @@ function stubFetchWithRealNavigationJson() {
 }
 
 describe('useNavigation (real JSON wiring)', () => {
+  it('starts navigation from a localized position without a prior destination or route', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, text: async () => testNavigationJson,
+    })));
+    const options = { startPointId: TEST_START_POINT_ID, facingPointId: TEST_FACING_POINT_ID, allowPointDestinations: true, detectionRadiusMeters: 0.25 };
+    const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT, options));
+    await waitFor(() => expect(result.current.worldPoints.length).toBeGreaterThan(0));
+    expect(result.current.destinationId).toBeNull();
+    expect(result.current.activeRoute).toBeNull();
+    const snap = resolveCvLocalizationSnap(
+      { id: 'reference', pointId: TEST_FACING_POINT_ID, facingTarget: TEST_START_POINT_ID },
+      result.current.worldPoints,
+    );
+    expect(snap.position).toEqual(result.current.initialFacingTarget);
+    expect(snap.facingTarget).toEqual(result.current.initialPosition);
+    act(() => result.current.observePlayerPosition(new THREE.Vector3(snap.position.x, snap.position.y, snap.position.z), true));
+    expect(result.current.routingPointId).toBe(TEST_FACING_POINT_ID);
+    act(() => result.current.navigateTo(TEST_START_POINT_ID));
+    expect(result.current.activeRoute?.points).toEqual([TEST_FACING_POINT_ID, TEST_START_POINT_ID]);
+  });
+
+  it('loads the test graph, starts facing the configured point, and routes to graph points', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true, status: 200, text: async () => testNavigationJson,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const options = { startPointId: TEST_START_POINT_ID, facingPointId: TEST_FACING_POINT_ID, allowPointDestinations: true, detectionRadiusMeters: 0.25 };
+    const graph = parseBuildingNavigation(testNavigationJson);
+    const start = graph.points.find((point) => point.id === TEST_START_POINT_ID)!;
+    const target = graph.points.find((point) => point.id === TEST_FACING_POINT_ID)!;
+    const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT, options));
+
+    await waitFor(() => expect(result.current.initialFacingTarget).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining(NAVIGATION_ASSET_NAME));
+    expect(result.current.initialPosition?.toArray()).toEqual(navigationPointToThreePosition(start, modelFrame, CAMERA_HEIGHT).toArray());
+    expect(result.current.initialFacingTarget?.toArray()).toEqual(navigationPointToThreePosition(target, modelFrame, CAMERA_HEIGHT).toArray());
+    expect(result.current.availableDestinations).toContainEqual({ id: TEST_FACING_POINT_ID, name: TEST_FACING_POINT_ID });
+    act(() => result.current.observePlayerPosition(result.current.initialPosition!));
+    expect(result.current.currentPointId).toBe(TEST_START_POINT_ID);
+    act(() => result.current.navigateTo(TEST_FACING_POINT_ID));
+    expect(result.current.activeRoute?.points).toEqual([TEST_START_POINT_ID, TEST_FACING_POINT_ID]);
+    act(() => result.current.observePlayerPosition(result.current.initialFacingTarget!));
+    expect(result.current.currentPointId).toBe(TEST_FACING_POINT_ID);
+    expect(result.current.routeMessage).toBe(`You have arrived at ${TEST_FACING_POINT_ID}.`);
+    expect(result.current.activeRoute).toBeNull();
+  });
+
+  it('reports a missing configured spawn point', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200, text: async () => testNavigationJson,
+    })));
+    const options = { startPointId: 'missing', facingPointId: TEST_FACING_POINT_ID, allowPointDestinations: true, detectionRadiusMeters: 0.25 };
+    const { result } = renderHook(() => useNavigation(modelFrame, CAMERA_HEIGHT, options));
+    await waitFor(() => expect(result.current.loadError).toContain('Configured navigation point "missing" is missing'));
+  });
+
   it('loads named locations and starts at the mapped Entrance point', async () => {
     stubFetchWithRealNavigationJson();
     const navigation = parseBuildingNavigation(navigationJson);

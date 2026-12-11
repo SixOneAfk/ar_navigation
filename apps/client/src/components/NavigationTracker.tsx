@@ -6,6 +6,7 @@ import { createDebugLogger } from '../utils/debugLogger';
 
 type NavigationTrackerProps = {
   initialPosition: THREE.Vector3 | null;
+  initialFacingTarget?: THREE.Vector3 | null;
   points: WorldNavigationPoint[];
   onPlayerPosition: (position: THREE.Vector3) => void;
   onPlayerHeading?: (heading: number) => void;
@@ -15,6 +16,7 @@ const POSITION_SAMPLE_INTERVAL_SECONDS = 0.1;
 
 export function NavigationTracker({
   initialPosition,
+  initialFacingTarget,
   points,
   onPlayerPosition,
   onPlayerHeading,
@@ -28,6 +30,7 @@ export function NavigationTracker({
   useEffect(() => {
     if (initializedRef.current || !initialPosition) return;
     camera.position.copy(initialPosition);
+    if (initialFacingTarget) camera.lookAt(initialFacingTarget);
     initializedRef.current = true;
     console.log('[SPAWN DEBUG] Player position after initialization:', camera.position.toArray());
     logger.current.info(
@@ -37,7 +40,7 @@ export function NavigationTracker({
         `  THREE.js world: X=${camera.position.x.toFixed(3)}m Y=${camera.position.y.toFixed(3)}m Z=${camera.position.z.toFixed(3)}m`,
       ].join('\n'),
     );
-  }, [camera, initialPosition]);
+  }, [camera, initialFacingTarget, initialPosition]);
 
   useFrame((_, delta) => {
     if (points.length === 0) return;

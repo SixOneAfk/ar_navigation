@@ -129,6 +129,12 @@ class SceneAnalyzerTests(unittest.TestCase):
 
 
 class SceneEndpointTests(unittest.TestCase):
+    def test_scene_analysis_post_route_is_registered(self) -> None:
+        self.assertTrue(any(
+            route.path == "/api/v1/scene-analysis" and "POST" in route.methods
+            for route in main.app.routes
+        ))
+
     def test_validates_confidence_limits(self) -> None:
         for confidence in (0.0, 1.1, float("nan")):
             with self.assertRaises(ValidationError):

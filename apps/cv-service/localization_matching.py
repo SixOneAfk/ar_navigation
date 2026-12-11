@@ -12,7 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 ROOT = Path(__file__).resolve().parent / "localization_references"
+TEST_T_ROOT = Path(__file__).resolve().parent / "test_t_references"
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+TEST_T_FILENAME_PATTERN = re.compile(r"(x\d+y\d+)_(x\d+y\d+)(?:_[A-Za-z0-9-]+)?")
+MIN_MATCH_CONFIDENCE = 0.15
 
 
 class Reference(BaseModel):
@@ -27,8 +30,9 @@ class Reference(BaseModel):
 class Catalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    searchRadiusMeters: float = Field(gt=0, le=100)
+    searchRadiusMeters: float = Field(gt=0, le=150)
     updateThresholdMeters: float = Field(gt=0, le=20)
+    searchAllReferences: bool = False
     references: list[Reference] = Field(max_length=10000)
 
 
@@ -43,6 +47,7 @@ class MatchResponse(BaseModel):
     reference_id: str | None = None
     point_id: str | None = None
     confidence: float = 0
+    reason: str | None = None
 
 
 class LocalizationMatcher:
@@ -53,6 +58,7 @@ class LocalizationMatcher:
         self.catalog_key: tuple[int, int] | None = None
         self.catalog_snapshot: tuple[Catalog, str, dict[str, Reference]] | None = None
         self.cache: OrderedDict[tuple[str, int, int], tuple[list, np.ndarray]] = OrderedDict()
+        self.contrast = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
     def _catalog(self) -> tuple[Catalog, str, dict[str, Reference]]:
         with self.catalog_lock:
@@ -98,7 +104,7 @@ class LocalizationMatcher:
         scale = min(640 / max(height, width), 1.0)
         if scale < 1:
             image = cv2.resize(image, (max(1, int(width * scale)), max(1, int(height * scale))))
-        points, descriptors = cv2.SIFT_create(nfeatures=1000).detectAndCompute(image, None)
+        points, descriptors = cv2.SIFT_create(nfeatures=1000).detectAndCompute(self.contrast.apply(image), None)
         if descriptors is None or len(points) < 20:
             raise ValueError(f"Reference image has too few features: {ref.id}")
         self.cache[key] = (points, descriptors)
@@ -118,21 +124,24 @@ class LocalizationMatcher:
             if any(ref_id not in references for ref_id in request.reference_ids):
                 raise ValueError("Unknown localization reference ID")
             if not request.reference_ids:
-                return MatchResponse(status="no_match")
+                return MatchResponse(status="no_match", reason="no references selected")
 
             gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-            frame_points, frame_descriptors = cv2.SIFT_create(nfeatures=1000).detectAndCompute(gray, None)
+            frame_points, frame_descriptors = cv2.SIFT_create(nfeatures=1000).detectAndCompute(self.contrast.apply(gray), None)
             if frame_descriptors is None or len(frame_points) < 20:
-                return MatchResponse(status="no_match")
+                return MatchResponse(status="no_match", reason="camera frame has too few visual features")
             matcher = cv2.BFMatcher()
             scores_by_pose: dict[tuple[str, str | None], tuple[float, Reference]] = {}
+            rejection = "insufficient matching features"
             for ref_id in request.reference_ids:
                 ref = references[ref_id]
                 points, descriptors = self._features(ref)
                 pairs = matcher.knnMatch(descriptors, frame_descriptors, k=2)
                 good = [pair[0] for pair in pairs if len(pair) == 2 and pair[0].distance < 0.7 * pair[1].distance]
-                if len(good) < 12:
+                if len(good) < 6:
                     continue
+                if rejection == "insufficient matching features":
+                    rejection = "inconsistent match geometry"
                 source = np.float32([points[item.queryIdx].pt for item in good])
                 target = np.float32([frame_points[item.trainIdx].pt for item in good])
                 homography, mask = cv2.findHomography(source, target, cv2.RANSAC, 4.0)
@@ -140,8 +149,9 @@ class LocalizationMatcher:
                     continue
                 inliers = int(mask.sum())
                 ratio = inliers / len(good)
-                if inliers < 12 or ratio < 0.6:
+                if inliers < 6 or ratio < 0.6:
                     continue
+                rejection = "insufficient image coverage"
                 inlier_points = target[mask.ravel().astype(bool)]
                 coverage = cv2.contourArea(cv2.convexHull(inlier_points)) / (gray.shape[0] * gray.shape[1])
                 if coverage < 0.02:
@@ -152,12 +162,56 @@ class LocalizationMatcher:
                     scores_by_pose[pose] = (score, ref)
             scores = list(scores_by_pose.values())
             scores.sort(key=lambda item: item[0], reverse=True)
-            if not scores or scores[0][0] < 0.6 or (len(scores) > 1 and scores[0][0] - scores[1][0] < 0.1):
-                return MatchResponse(status="no_match")
+            if not scores:
+                return MatchResponse(status="no_match", reason=rejection)
+            if scores[0][0] < MIN_MATCH_CONFIDENCE:
+                return MatchResponse(status="no_match", reason="match confidence too low")
+            if len(scores) > 1 and scores[0][0] - scores[1][0] < 0.1:
+                return MatchResponse(status="no_match", reason="ambiguous competing poses")
             score, ref = scores[0]
             return MatchResponse(status="matched", reference_id=ref.id, point_id=ref.pointId, confidence=round(score, 4))
         finally:
             self.lock.release()
 
 
-localization_matcher = LocalizationMatcher()
+class FilenameLocalizationMatcher(LocalizationMatcher):
+    def __init__(self, root: Path = TEST_T_ROOT) -> None:
+        super().__init__(root)
+        self.filename_key: tuple[tuple[str, int, int], ...] | None = None
+
+    def _catalog(self) -> tuple[Catalog, str, dict[str, Reference]]:
+        with self.catalog_lock:
+            files = sorted(
+                path for path in self.root.iterdir()
+                if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
+            )
+            key = tuple((path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in files)
+            if self.catalog_snapshot is not None and self.filename_key == key:
+                return self.catalog_snapshot
+
+            references: dict[str, Reference] = {}
+            for path in files:
+                match = TEST_T_FILENAME_PATTERN.fullmatch(path.stem)
+                if not match:
+                    raise ValueError(f"Invalid Test T reference filename: {path.name}")
+                if not path.resolve().is_relative_to(self.root):
+                    raise ValueError(f"Invalid image path for reference {path.name}")
+                if path.stem in references:
+                    raise ValueError(f"Duplicate Test T reference ID: {path.stem}")
+                references[path.stem] = Reference(
+                    id=path.stem, image=path.name,
+                    pointId=match.group(1), facingTarget=match.group(2),
+                )
+            catalog = Catalog(
+                searchRadiusMeters=150, updateThresholdMeters=1,
+                searchAllReferences=True,
+                references=list(references.values()),
+            )
+            revision_data = {"files": key, "catalog": catalog.model_dump()}
+            revision = hashlib.sha256(json.dumps(revision_data, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            self.catalog_snapshot = (catalog, revision, references)
+            self.filename_key = key
+            return self.catalog_snapshot
+
+
+localization_matcher = FilenameLocalizationMatcher()

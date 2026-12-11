@@ -13,6 +13,7 @@ import {
 } from './navigationData';
 import { buildNavigationGraph, findShortestPath, getNavigationGraphStats, type NavigationPath } from './graph';
 import { getValidDestinations, type NavigableDestination } from './destinations';
+import { NAVIGATION_ASSET_NAME } from '../utils/modelAssets';
 
 const ENTRANCE_LOCATION_NAME = 'Entrance';
 
@@ -41,7 +42,14 @@ function distanceToSegment(point: THREE.Vector3, start: THREE.Vector3, end: THRE
   return Math.hypot(point.x - (start.x + projection * segmentX), point.z - (start.z + projection * segmentZ));
 }
 
-export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: number) {
+type NavigationOptions = {
+  startPointId: string;
+  facingPointId: string;
+  allowPointDestinations: boolean;
+  detectionRadiusMeters: number;
+};
+
+export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: number, options?: NavigationOptions) {
   const [navigation, setNavigation] = useState<BuildingNavigation | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPointId, setCurrentPointId] = useState<string | null>(null);
@@ -62,12 +70,19 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
 
     const loadNavigation = async () => {
       try {
-        const response = await fetch(`${import.meta.env.BASE_URL}building_navigation.json`);
+        const response = await fetch(`${import.meta.env.BASE_URL}${NAVIGATION_ASSET_NAME}`);
         if (!response.ok) {
           throw new Error(`Navigation JSON request failed with HTTP ${response.status}.`);
         }
 
         const loadedNavigation = parseBuildingNavigation(await response.text());
+        if (options) {
+          for (const id of [options.startPointId, options.facingPointId]) {
+            if (!loadedNavigation.points.some((point) => point.id === id)) {
+              throw new Error(`Configured navigation point "${id}" is missing.`);
+            }
+          }
+        }
         if (cancelled) return;
 
         setNavigation(loadedNavigation);
@@ -125,7 +140,7 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [options]);
 
   const worldPoints = useMemo(
     () => navigation && modelFrame
@@ -136,10 +151,14 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
   const graph = useMemo(() => navigation ? buildNavigationGraph(navigation) : null, [navigation]);
   const worldPointsRef = useRef(worldPoints);
   const availableDestinations = useMemo<NavigableDestination[]>(
-    () => navigation ? getValidDestinations(navigation.points, navigation.namedLocations) : [],
-    [navigation],
+    () => navigation
+      ? options?.allowPointDestinations
+        ? navigation.points.map((point) => ({ id: point.id, name: point.id }))
+        : getValidDestinations(navigation.points, navigation.namedLocations)
+      : [],
+    [navigation, options],
   );
-  const entrancePointId = navigation?.namedLocations?.[ENTRANCE_LOCATION_NAME] ?? null;
+  const entrancePointId = options?.startPointId ?? navigation?.namedLocations?.[ENTRANCE_LOCATION_NAME] ?? null;
   const entrancePoint = useMemo(
     () => navigation?.points.find((point) => point.id === entrancePointId) ?? null,
     [entrancePointId, navigation],
@@ -150,6 +169,10 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
       : null,
     [cameraHeight, entrancePoint, modelFrame],
   );
+  const initialFacingTarget = useMemo(() => {
+    const point = navigation?.points.find((candidate) => candidate.id === options?.facingPointId);
+    return point && modelFrame ? navigationPointToThreePosition(point, modelFrame, cameraHeight) : null;
+  }, [cameraHeight, modelFrame, navigation, options]);
   useEffect(() => {
     worldPointsRef.current = worldPoints;
   }, [worldPoints]);
@@ -227,10 +250,12 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
   const observePlayerPosition = useCallback((position: THREE.Vector3, resetPoint = false) => {
     if (worldPoints.length === 0) return;
 
+    const detectionRadiusMeters = options?.detectionRadiusMeters ?? NAVIGATION_POINT_RADIUS_M;
     const detection = detectNavigationPoint(
       position,
       worldPoints,
       resetPoint ? null : currentPointIdRef.current,
+      detectionRadiusMeters,
     );
 
     const previousPointId = currentPointIdRef.current;
@@ -338,7 +363,7 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
     if (shouldLogLocation) {
       navigationLogger.info(
         pointChanged ? 'NavigationLocation' : 'NavigationDebugPosition',
-        formatNavigationLocation(position, detection, worldPoints),
+        formatNavigationLocation(position, detection, worldPoints, detectionRadiusMeters),
       );
     }
 
@@ -355,10 +380,10 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
         playerPosition: { x: position.x, y: position.y, z: position.z },
         nearestPointId: detection.nearestPoint?.id ?? null,
         distanceMeters: detection.distanceMeters,
-        detectionRadiusMeters: NAVIGATION_POINT_RADIUS_M,
+        detectionRadiusMeters,
       });
     }
-  }, [availableDestinations, routeMessage, setRoute, worldPoints]);
+  }, [availableDestinations, options, routeMessage, setRoute, worldPoints]);
 
   return {
     buildingName: navigation?.building ?? null,
@@ -367,6 +392,7 @@ export function useNavigation(modelFrame: ModelSceneFrame | null, cameraHeight: 
     debugSnapshot,
     debugEnabled: NAVIGATION_DEBUG_ENABLED,
     initialPosition,
+    initialFacingTarget,
     loadError,
     alignmentWarning: null,
     worldPoints,

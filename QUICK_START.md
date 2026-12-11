@@ -25,6 +25,18 @@ npm run setup:cv-service
 
 ## Launch the app
 
+The app currently loads the Test T model and navigation graph from
+`apps/client/public/Test T_with_poles.glb` and `apps/client/public/T_navigation.json`.
+It starts at `x10y12`, facing `x10y13`; all graph points are selectable as
+destinations for testing. The original building assets remain in the same folder.
+The test graph uses a 0.25 m point-detection radius for its 0.5 m grid spacing.
+Test T CV reference photos are loaded from `apps/cv-service/test_t_references`.
+Name each photo `x<column>y<row>_x<column>y<row>.jpeg`, with the camera's
+position first and facing target second. A suffix such as `_2` distinguishes
+additional photos of the same pose. Grant camera access to start CV localization;
+the camera panel can turn it off and shows localization diagnostics. No route or
+destination is required.
+
 ### Option 1: Full stack with CV service (recommended)
 
 Start all services including the CV pipeline in one command:
@@ -130,7 +142,8 @@ running on the server may finish. Detections are diagnostic, not navigation fixe
 ## Optional notes
 
 - The old wall-pose catalog is disabled for the current model; floor tracking remains available.
-- CV localization references are configured in `apps/cv-service/localization_references/catalog.json`.
+- Test T CV references are loaded from `apps/cv-service/test_t_references`; the
+  original building's catalog remains in `apps/cv-service/localization_references/catalog.json`.
 
 - The client loads the building model from `apps/client/public/Floor 1__full_GRAPH_removed_fence.glb`, exported from `Floor 1__full_GRAPH_removed_fence.blend`.
 - If you only want to demo the web UI, `npm run start:dev:all` is usually enough.

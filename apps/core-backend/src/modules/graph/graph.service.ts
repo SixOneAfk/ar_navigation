@@ -28,8 +28,8 @@ export class GraphService {
           id: { type: 'string' },
           x: { type: 'number' },
           y: { type: 'number' },
-          row: { type: 'integer' },
-          column: { type: 'integer' },
+          row: { type: ['integer', 'null'] },
+          column: { type: ['integer', 'null'] },
         },
       },
       edgeSchema: {

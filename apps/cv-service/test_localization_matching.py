@@ -7,9 +7,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from localization_matching import LocalizationMatcher, MatchRequest
+from localization_matching import FilenameLocalizationMatcher, LocalizationMatcher, MatchRequest
 import main
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def image(seed: int) -> np.ndarray:
@@ -73,6 +73,29 @@ class LocalizationTests(unittest.TestCase):
         cv2.imwrite(str(self.matcher.root / "b.jpg"), image(1))
         self.assertEqual(self.match(image(1), ["a", "b"]).status, "no_match")
 
+    def test_confidence_threshold_accepts_15_percent_and_rejects_below(self) -> None:
+        points = [cv2.KeyPoint(float(30 + (i % 3) * 200), float(30 + (i // 3) * 100), 1) for i in range(33)]
+        descriptors = np.zeros((33, 128), dtype=np.float32)
+        frame_detector = Mock()
+        frame_detector.detectAndCompute.return_value = (points, descriptors)
+        for count, inliers, expected in ((8, 6, "matched"), (11, 7, "no_match")):
+            with self.subTest(good_matches=count, inliers=inliers):
+                pairs = [
+                    [cv2.DMatch(i, i, 0.1), cv2.DMatch(i, i, 1.0)]
+                    for i in range(count)
+                ]
+                feature_matcher = Mock()
+                feature_matcher.knnMatch.return_value = pairs
+                mask = np.array([1] * inliers + [0] * (count - inliers), dtype=np.uint8).reshape(-1, 1)
+                with patch.object(self.matcher, "_features", return_value=(points, descriptors)), \
+                     patch("localization_matching.cv2.SIFT_create", return_value=frame_detector), \
+                     patch("localization_matching.cv2.BFMatcher", return_value=feature_matcher), \
+                     patch("localization_matching.cv2.findHomography", return_value=(np.eye(3), mask)):
+                    result = self.match(image(1), ["a"])
+                self.assertEqual(result.status, expected)
+                if expected == "matched":
+                    self.assertEqual(result.confidence, 0.15)
+
     def test_endpoint_returns_match_for_active_reference(self) -> None:
         ok, encoded = cv2.imencode(".jpg", image(1))
         self.assertTrue(ok)
@@ -84,6 +107,52 @@ class LocalizationTests(unittest.TestCase):
             result = main.match_localization(payload)
         self.assertEqual((result.status, result.reference_id, result.point_id), ("matched", "a", "p1"))
         self.assertGreaterEqual(result.confidence, 0.6)
+
+    def test_test_t_filenames_define_pose_and_catalog_revision(self) -> None:
+        root = self.matcher.root
+        root.joinpath("a.jpg").rename(root / "x10y8_x12y8.jpg")
+        root.joinpath("b.jpg").unlink()
+        matcher = FilenameLocalizationMatcher(root)
+        catalog, revision = matcher.catalog()
+        self.assertEqual(catalog.searchRadiusMeters, 150)
+        self.assertTrue(catalog.searchAllReferences)
+        self.assertEqual(
+            [(ref.id, ref.pointId, ref.facingTarget) for ref in catalog.references],
+            [("x10y8_x12y8", "x10y8", "x12y8")],
+        )
+        cv2.imwrite(str(root / "x9y7_x9y6.jpeg"), image(2))
+        self.assertNotEqual(matcher.catalog()[1], revision)
+        self.assertEqual(
+            matcher.match(image(1), MatchRequest(
+                image_payload="unused", reference_ids=["x10y8_x12y8"], revision=revision,
+            )).status,
+            "references_changed",
+        )
+
+    def test_test_t_filename_suffix_allows_multiple_images_per_pose(self) -> None:
+        root = self.matcher.root
+        root.joinpath("a.jpg").rename(root / "x1y2_x3y4.jpg")
+        root.joinpath("b.jpg").rename(root / "x1y2_x3y4_second.jpg")
+        catalog, _ = FilenameLocalizationMatcher(root).catalog()
+        self.assertEqual([(ref.pointId, ref.facingTarget) for ref in catalog.references],
+                         [("x1y2", "x3y4"), ("x1y2", "x3y4")])
+
+    def test_empty_test_t_reference_directory_has_an_empty_catalog(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            root.joinpath("README.md").write_text("Photos are not committed.")
+            catalog, _ = FilenameLocalizationMatcher(root).catalog()
+            self.assertEqual(catalog.references, [])
+
+    def test_test_t_rejects_bad_names_and_duplicate_poses_with_same_id(self) -> None:
+        root = self.matcher.root
+        matcher = FilenameLocalizationMatcher(root)
+        with self.assertRaisesRegex(ValueError, "Invalid Test T reference filename"):
+            matcher.catalog()
+        root.joinpath("a.jpg").rename(root / "x1y2_x3y4.jpg")
+        root.joinpath("b.jpg").rename(root / "x1y2_x3y4.png")
+        with self.assertRaisesRegex(ValueError, "Duplicate Test T reference ID"):
+            matcher.catalog()
 
 
 if __name__ == "__main__":

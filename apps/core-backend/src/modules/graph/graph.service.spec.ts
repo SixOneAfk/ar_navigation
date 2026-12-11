@@ -45,10 +45,13 @@ describe('GraphService', () => {
   it('loads the Blender points and branch distances from the shared JSON asset', async () => {
     const graphData = await new DatabaseService().getGraphData();
 
-    expect(graphData.nodes).toHaveLength(4650);
-    expect(graphData.edges).toHaveLength(8362);
-    expect(graphData.nodes[0]).toMatchObject({ id: 'P0', x: -36.2585, y: -39.4197 });
-    expect(graphData.edges[0]).toEqual({ id: 'B0', from: 'P0', to: 'P1', distance: 1 });
+    expect(graphData.nodes).toHaveLength(245);
+    expect(graphData.edges).toHaveLength(371);
+    expect(graphData.nodes.find((node) => node.id === 'connector1')).toMatchObject({ row: null, column: null });
+    const realService = new GraphService(new DatabaseService());
+    const route = await realService.computeRoute('connector1', 'x6y2');
+    expect(route.path).toEqual(['connector1', 'x6y2']);
+    expect(route.nodesDetail[0]).toMatchObject({ id: 'connector1', row: null, column: null });
   });
 
   it('throws when node does not exist', async () => {

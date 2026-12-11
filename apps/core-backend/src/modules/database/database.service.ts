@@ -5,7 +5,7 @@ import { GraphEdge, GraphNode } from '../graph/graph.types';
 
 const NAVIGATION_JSON_PATH = resolve(
   __dirname,
-  '../../../../../apps/client/public/building_navigation.json',
+  '../../../../../apps/client/public/T_navigation.json',
 );
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,10 +49,10 @@ export class DatabaseService {
       }
       if (pointIds.has(point.id)) throw new Error(`Duplicate navigation point ID: ${point.id}.`);
       pointIds.add(point.id);
-      const row = finiteNumber(point.row, `${label}.row`);
-      const column = finiteNumber(point.column, `${label}.column`);
-      if (!Number.isInteger(row) || !Number.isInteger(column)) {
-        throw new Error(`${label}.row and ${label}.column must be integers.`);
+      const row = point.row === null ? null : finiteNumber(point.row, `${label}.row`);
+      const column = point.column === null ? null : finiteNumber(point.column, `${label}.column`);
+      if ((row !== null && !Number.isInteger(row)) || (column !== null && !Number.isInteger(column))) {
+        throw new Error(`${label}.row and ${label}.column must be integers or null.`);
       }
       return {
         id: point.id,

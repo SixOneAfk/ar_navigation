@@ -2,8 +2,8 @@ export type GraphNode = {
   id: string;
   x: number;
   y: number;
-  row: number;
-  column: number;
+  row: number | null;
+  column: number | null;
 };
 
 export type GraphEdge = {

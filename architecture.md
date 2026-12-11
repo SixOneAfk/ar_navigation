@@ -470,7 +470,6 @@ sequenceDiagram
   - `POSITIONING_PROTO_PATH` optional override
 
 - CV service
-  - `CV_ROUTE_PHOTOS_DIR` optional references location
   - `CV_SCENE_MODEL_PATH` optional scene model path
   - `CV_SCENE_THREADS` optional thread cap
 
@@ -482,8 +481,8 @@ sequenceDiagram
   - `apps/client/public/building_navigation.json`
 - Optional wall references:
   - `apps/client/public/wall_references.json`
-- Photo-route references:
-  - `apps/cv-service/route_photos/`
+- CV localization references:
+  - `apps/cv-service/localization_references/`
 - Proto contract:
   - `proto/positioning.proto`
 

@@ -248,6 +248,12 @@ class StructuralLineDetectorTests(unittest.TestCase):
 
 
 class StructuralLinesEndpointTests(unittest.TestCase):
+    def test_structural_lines_post_route_is_registered(self) -> None:
+        self.assertTrue(any(
+            route.path == "/api/v1/structural-lines" and "POST" in route.methods
+            for route in main.app.routes
+        ))
+
     @patch.object(main, "_ocr_candidates")
     def test_endpoint_does_not_run_ocr(self, mock_ocr: object) -> None:
         request = main.StructuralLinesRequest(

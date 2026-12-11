@@ -227,6 +227,22 @@ export function captureJpegFrame(
   return renderJpegFrame(video, video.videoWidth, video.videoHeight, canvas);
 }
 
+export function captureLocalizationFrame(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+): string | null {
+  if (video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
+    return null;
+  }
+  const scale = Math.min(640 / Math.max(video.videoWidth, video.videoHeight), 1);
+  canvas.width = Math.max(1, Math.floor(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.floor(video.videoHeight * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas 2D context is unavailable');
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+}
+
 export function captureImageJpeg(
   image: HTMLImageElement,
   canvas: HTMLCanvasElement,

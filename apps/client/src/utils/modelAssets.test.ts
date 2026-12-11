@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { BUILDING_MODEL_NAME, BUILDING_MODEL_URL, WALL_POSE_ENABLED } from './modelAssets';
+import { BUILDING_MODEL_NAME, BUILDING_MODEL_URL, NAVIGATION_ASSET_NAME, WALL_POSE_ENABLED } from './modelAssets';
 
 describe('active model assets', () => {
   it('loads the current model with URL-safe spaces', () => {
-    expect(BUILDING_MODEL_NAME).toBe('Floor 1__full_GRAPH_removed_fence.glb');
+    expect(BUILDING_MODEL_NAME).toBe('Test T_with_poles.glb');
     expect(decodeURIComponent(BUILDING_MODEL_URL)).toContain(BUILDING_MODEL_NAME);
-    expect(BUILDING_MODEL_URL).toContain('Floor%201__full_GRAPH_removed_fence.glb');
+    expect(BUILDING_MODEL_URL).toContain('Test%20T_with_poles.glb');
   });
 
   it('does not enable a legacy wall catalog for the new model', () => {
@@ -20,7 +20,7 @@ describe('active model assets', () => {
     const model = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8')) as {
       nodes: Array<{ name: string; translation?: [number, number, number] }>;
     };
-    const graph = JSON.parse(readFileSync(resolve('public', 'building_navigation.json'), 'utf8')) as {
+    const graph = JSON.parse(readFileSync(resolve('public', NAVIGATION_ASSET_NAME), 'utf8')) as {
       points: Array<{ id: string; x: number; y: number }>;
     };
     const nodes = new Map(model.nodes.map((node) => [node.name, node]));

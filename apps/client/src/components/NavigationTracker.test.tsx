@@ -16,7 +16,33 @@ vi.mock('@react-three/fiber', () => ({
 describe('NavigationTracker', () => {
   beforeEach(() => {
     camera.position.set(0, 1.6, 3.5);
+    camera.quaternion.identity();
     frameCallback = null;
+  });
+
+  it('sets the initial facing direction only once', () => {
+    const view = render(
+      <NavigationTracker
+        initialPosition={new THREE.Vector3(4, 1.6, 8)}
+        initialFacingTarget={new THREE.Vector3(5, 1.6, 8)}
+        points={[]}
+        onPlayerPosition={vi.fn()}
+      />,
+    );
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    expect(forward.x).toBeCloseTo(1);
+    expect(forward.z).toBeCloseTo(0);
+    camera.quaternion.identity();
+    view.rerender(
+      <NavigationTracker
+        initialPosition={new THREE.Vector3(4, 1.6, 8)}
+        initialFacingTarget={new THREE.Vector3(5, 1.6, 8)}
+        points={[]}
+        onPlayerPosition={vi.fn()}
+      />,
+    );
+    expect(camera.quaternion.angleTo(new THREE.Quaternion())).toBeCloseTo(0);
   });
 
   it('sets the Entrance position once and samples the camera on a fixed interval', () => {

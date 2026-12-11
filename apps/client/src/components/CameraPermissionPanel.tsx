@@ -130,7 +130,7 @@ export function CameraPermissionPanel({
   const [sceneEnabled, setSceneEnabled] = useState(false);
   const [sceneConfidence, setSceneConfidence] = useState(0.25);
   const [sceneTextEnabled, setSceneTextEnabled] = useState(false);
-  const [localizationEnabled, setLocalizationEnabled] = useState(false);
+  const [localizationEnabled, setLocalizationEnabled] = useState(true);
   const localization = useCvLocalization(
     videoRef, localizationEnabled && cameraState === 'granted',
     localizationGraph, localizationPointId, onLocalizationConfirmed,
@@ -559,8 +559,8 @@ export function CameraPermissionPanel({
             </button>
           </div>
           {localizationEnabled && localization.error && <p role="alert">{localization.error}</p>}
-          {localizationEnabled && !localization.error && localization.catalog?.references.length === 0
-            && <p className="camera-panel__diagnostic-note">No CV localization references are configured yet.</p>}
+          {localizationEnabled && !localization.error && localization.status
+            && <p className="camera-panel__diagnostic-note" role="status">{localization.status}</p>}
 
           {sceneEnabled && (
             <div className="camera-panel__scene">

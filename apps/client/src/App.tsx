@@ -21,6 +21,8 @@ import {
   BUILDING_MODEL_NAME,
   BUILDING_MODEL_POSITION,
   BUILDING_MODEL_URL,
+  TEST_FACING_POINT_ID,
+  TEST_START_POINT_ID,
   WALL_POSE_ENABLED,
   WALL_POSE_PAUSED_MESSAGE,
 } from './utils/modelAssets';
@@ -33,6 +35,12 @@ import {
 
 const INITIAL_NAV_POSITION = { x: 0, y: 1.6, z: 3.5 };
 const MODEL_PATH = BUILDING_MODEL_URL;
+const NAVIGATION_OPTIONS = {
+  startPointId: TEST_START_POINT_ID,
+  facingPointId: TEST_FACING_POINT_ID,
+  allowPointDestinations: true,
+  detectionRadiusMeters: 0.25,
+};
 const DEFAULT_STEP_THRESHOLD = 1.15;
 const DEFAULT_STEP_DEBOUNCE_MS = 350;
 const DEFAULT_RAW_DEADBAND = 0.12;
@@ -83,7 +91,7 @@ export default function App() {
   const [modelFrame, setModelFrame] = useState<ModelSceneFrame | null>(null);
   const [modelVisible, setModelVisible] = useState(true);
   const [graphVisible, setGraphVisible] = useState(true);
-  const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y);
+  const navigation = useNavigation(modelFrame, INITIAL_NAV_POSITION.y, NAVIGATION_OPTIONS);
   const [horizonOffsetDeg, setHorizonOffsetDeg] = useState(0);
   const lastCvHorizonAppliedAtRef = useRef(0);
   const cameraPoseRef = useRef<CameraPoseSnapshot>({
@@ -262,8 +270,6 @@ export default function App() {
     pendingLocalizationSnapRef.current = true;
     setSnapPosition({ x: position.x, y: position.y, z: position.z });
     setSnapFacingTarget(target ? { x: target.x, y: target.y, z: target.z } : null);
-    cameraPoseRef.current.position = { x: position.x, y: position.y, z: position.z };
-    navigation.observePlayerPosition(new THREE.Vector3(position.x, position.y, position.z), true);
     if (target) {
       setHeadingDegrees((Math.atan2(target.x - position.x, position.z - target.z) * 180 / Math.PI + 360) % 360);
     }
@@ -667,6 +673,7 @@ export default function App() {
 
         <NavigationTracker
           initialPosition={navigation.initialPosition}
+          initialFacingTarget={navigation.initialFacingTarget}
           points={navigation.worldPoints}
           onPlayerPosition={navigation.observePlayerPosition}
           onPlayerHeading={setHeadingDegrees}
@@ -700,6 +707,8 @@ export default function App() {
           onSnapApplied={(camera) => {
             if (!pendingLocalizationSnapRef.current) return;
             pendingLocalizationSnapRef.current = false;
+            cameraPoseRef.current.position = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+            navigation.observePlayerPosition(camera.position, true);
             const controls = orbitControlsRef.current;
             if (controls) {
               const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
@@ -712,7 +721,12 @@ export default function App() {
         />
 
         {/* OrbitControls only when gyro is off (mouse/touch drag on desktop) */}
-        {!cameraActive && <OrbitControls ref={orbitControlsRef} target={[0, 1.2, 0]} />}
+        {!cameraActive && (
+          <OrbitControls
+            ref={orbitControlsRef}
+            target={navigation.initialFacingTarget ?? [0, 1.2, 0]}
+          />
+        )}
       </Canvas>
     </div>
   );

@@ -4,6 +4,7 @@ import {
   cameraPitchFromDeviceOrientation,
   captureImageJpeg,
   captureJpegFrame,
+  captureLocalizationFrame,
   CV_FRAME_HEIGHT,
   CV_FRAME_WIDTH,
   sendCvFrame,
@@ -15,6 +16,21 @@ describe('cameraPitchFromDeviceOrientation', () => {
     expect(cameraPitchFromDeviceOrientation(90, 0)).toBeCloseTo(0);
     expect(cameraPitchFromDeviceOrientation(60, 0)).toBeCloseTo(30);
     expect(cameraPitchFromDeviceOrientation(45, 0)).toBeCloseTo(45);
+  });
+
+  describe('captureLocalizationFrame', () => {
+    it('preserves the full portrait frame and scales its longest side to 640 pixels', () => {
+      const drawImage = vi.fn();
+      const video = { readyState: 2, videoWidth: 900, videoHeight: 1600 } as HTMLVideoElement;
+      const canvas = {
+        width: 0, height: 0,
+        getContext: vi.fn(() => ({ drawImage })),
+        toDataURL: vi.fn(() => 'jpeg'),
+      } as unknown as HTMLCanvasElement;
+      expect(captureLocalizationFrame(video, canvas)).toBe('jpeg');
+      expect([canvas.width, canvas.height]).toEqual([360, 640]);
+      expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 360, 640);
+    });
   });
 
   it('does not infer pitch in landscape orientation', () => {

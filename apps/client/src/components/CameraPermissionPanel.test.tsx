@@ -76,7 +76,10 @@ describe('CameraPermissionPanel', () => {
     vi.restoreAllMocks();
   });
 
-  function prepareCamera() {
+  function prepareCamera(disableLocalization = true) {
+    if (disableLocalization) {
+      fireEvent.click(screen.getByRole('switch', { name: 'CV localization: On' }));
+    }
     const stop = vi.fn();
     const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }], getVideoTracks: () => [] });
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
@@ -95,15 +98,21 @@ describe('CameraPermissionPanel', () => {
 
   it('starts the camera without floor, wall, object, or OCR requests by default', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      revision: 'v1', searchRadiusMeters: 3, updateThresholdMeters: 1, references: [],
+    })));
     render(<CameraPermissionPanel isOpen onClose={vi.fn()} />);
-    const camera = prepareCamera();
+    const camera = prepareCamera(false);
     expect(screen.getByRole('switch', { name: 'Floor and wall analysis: Off' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByRole('switch', { name: 'Object analysis: Off' }).getAttribute('aria-checked')).toBe('false');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' })); });
     await act(() => vi.advanceTimersByTimeAsync(2000));
     expect(camera.getUserMedia).toHaveBeenCalledOnce();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('switch', { name: 'CV localization: On' }).getAttribute('aria-checked')).toBe('true');
+    expect(fetchMock).toHaveBeenCalled();
+    expect(fetchMock.mock.calls.every(([url]) => url === '/api/v1/cv/localization/references')).toBe(true);
+    fireEvent.click(screen.getByRole('switch', { name: 'CV localization: On' }));
+    expect(screen.getByRole('switch', { name: 'CV localization: Off' }).getAttribute('aria-checked')).toBe('false');
     expect(document.querySelector('.structural-line-overlay')).toBeNull();
     expect(document.querySelector('.scene-analysis-overlay')).toBeNull();
   });
@@ -426,6 +435,7 @@ describe('CameraPermissionPanel', () => {
     });
     vi.spyOn(video, 'play').mockResolvedValue();
 
+    fireEvent.click(screen.getByRole('switch', { name: 'CV localization: On' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Floor and wall analysis: Off' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enable Camera' }));
 
